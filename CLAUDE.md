@@ -8,7 +8,7 @@ mobstiq is a local multiplayer game host. A Python back-end ([chisel](https://gi
 
 ## Build system
 
-The build uses [python-build](https://github.com/craigahobbs/python-build). On first run, the `Makefile` downloads `Makefile.base` and `pylintrc`, or copies them from `../python-build` if that directory exists. Both files are gitignored, so don't edit or commit them. Venvs are created under `build/venv/` and have no pip. Add test-only packages to `TESTS_REQUIRE` in the `Makefile` instead of installing them with pip. If `../python-build/SKILL.md` exists, it is the full playbook for downstream packages.
+The build uses [python-build](https://github.com/craigahobbs/python-build). On first run, the `Makefile` downloads `Makefile.base` and `pylintrc`, or copies them from `../python-build` if that directory exists. Both files are gitignored, so don't edit or commit them. Venvs are created under `build/venv/` and have no pip. Add test-only packages to `TESTS_REQUIRE` in the `Makefile` instead of installing them with pip. Read the python-build skill before running tests, lint, or coverage, changing the Makefile, adding or upgrading a dependency, optimizing or simplifying code, or preparing a release: [`../python-build/SKILL.md`](../python-build/SKILL.md) if that file exists, otherwise [https://raw.githubusercontent.com/craigahobbs/python-build/main/SKILL.md](https://raw.githubusercontent.com/craigahobbs/python-build/main/SKILL.md).
 
 | Command | Purpose |
 | --- | --- |
