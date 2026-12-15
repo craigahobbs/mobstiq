@@ -19,6 +19,10 @@ $(eval $(call WGET, https://craigahobbs.github.io/python-build/pylintrc))
 include Makefile.base
 
 
+# The maintainer's own packages are exempt from the minimum release age
+RELEASE_AGE_EXCLUDE := bare-script chisel schema-markdown
+
+
 # Development dependencies
 TESTS_REQUIRE := bare-script
 
