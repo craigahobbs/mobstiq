@@ -1,0 +1,35 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render 2048
+function twenty48Render(game):
+    view = objectGet(game, 'view')
+    if objectHas(view, 'boards'):
+        stages = []
+        for board, seat in objectGet(view, 'boards'):
+            arrayPush(stages, [uiDiv('ocean-name', uiPlayer(game, seat)), twenty48Board(board)])
+        endfor
+        return uiStages(stages, if(arrayLength(stages) <= 3, null, 3))
+    endif
+    return uiDiv('swiping', [ \
+        twenty48Board(objectGet(view, 'board'), objectGet(view, 'new')), \
+        if(objectHas(game, 'moveFn'), uiSwipe(game, 'slide', false)), \
+        uiDiv('note', 'Swipe!') \
+    ])
+endfunction
+
+
+# A board of tiles
+function twenty48Board(board, new):
+    cells = []
+    for tile, cell in board:
+        level = if(tile, mathRound(mathLog(tile, 2)), 0)
+        style = '--h: ' + (50 + 330 - level * 27) + '; --l: ' + mathMin(60, 34 + level * 3) + '%'
+        class = if(tile, 'number' + if(cell == new, ' pop', '') + if(tile >= 1000, ' long', ''), 'none')
+        arrayPush(cells, uiCell('slot', uiSpan(class, if(tile, tile), if(tile, style))))
+    endfor
+    return uiBoard('twenty48', 4, cells)
+endfunction

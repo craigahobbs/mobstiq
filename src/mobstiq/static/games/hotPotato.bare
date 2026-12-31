@@ -1,0 +1,63 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Hot Potato
+function hotPotatoRender(game):
+    view = objectGet(game, 'view')
+    potatoes = objectGet(view, 'potatoes')
+    seat = objectGet(game, 'seat')
+
+    # Everyone's in a circle, on the main screen
+    if seat == null:
+        elems = [uiDiv('potato-left', [uiDiv('huge', '💣'), uiDiv('note', objectGet(view, 'booms') + ' to go')])]
+        count = arrayLength(objectGet(game, 'players'))
+        for player, playerSeat in objectGet(game, 'players'):
+            if !objectGet(player, 'gone'):
+                angle = 2 * mathPi() * playerSeat / count
+                style = '--x: ' + mathRound(50 + 40 * mathSin(angle)) + '%; --y: ' + mathRound(50 - 38 * mathCos(angle)) + '%'
+                arrayPush(elems, uiDiv('spot', hotPotatoPlayer(game, playerSeat), style))
+            endif
+        endfor
+        return uiDiv('circle', elems)
+    endif
+
+    # Holding a potato? Find the match, then throw it.
+    if objectHas(view, 'targets'):
+        targets = []
+        for target in objectGet(view, 'targets'):
+            arrayPush(targets, uiPlayer(game, target, '', null, uiMove(game, {'throw': target})))
+        endfor
+        return uiDiv('hot', [uiDiv('huge shake', '🥔'), uiDiv('heading', 'Throw it to…'), uiDiv('players', targets)])
+    endif
+    if objectHas(view, 'choices'):
+        cells = []
+        for face, choice in objectGet(view, 'choices'):
+            arrayPush(cells, uiCell('face', face, uiMove(game, {'choice': choice}), null))
+        endfor
+        return uiDiv('hot', [uiDiv('find', [uiSpan('huge shake', '🥔'), ' Find ', uiSpan('huge', objectGet(view, 'find'))]), uiBoard('faces', 3, cells)])
+    endif
+
+    # Did one just blow up?
+    for potato in potatoes:
+        if objectGet(potato, 'boom') == seat:
+            return uiDiv('hot', [uiDiv('huge', '💥'), uiDiv('title', 'Boom!')])
+        endif
+    endfor
+    return uiDiv('cool', [uiDiv('huge', '😇'), uiDiv('note', 'No potato here')])
+endfunction
+
+
+# A player in the circle, and their potato or what's left of it
+function hotPotatoPlayer(game, seat):
+    for potato in objectGet(objectGet(game, 'view'), 'potatoes'):
+        if objectGet(potato, 'holder') == seat:
+            return uiPlayer(game, seat, 'holder', uiSpan('potato shake', '🥔'))
+        elif objectGet(potato, 'boom') == seat:
+            return uiPlayer(game, seat, 'boomed', uiSpan('potato', '💥'))
+        endif
+    endfor
+    return uiPlayer(game, seat)
+endfunction

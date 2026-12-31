@@ -1,0 +1,48 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Mancala. Each player's pits are at the bottom of their phone.
+function mancalaRender(game):
+    view = objectGet(game, 'view')
+    pits = objectGet(view, 'pits')
+    near = if(objectGet(game, 'seat') == 1, 1, 0)
+    isTurn = uiIsWaiting(game)
+    nearPits = []
+    farPits = []
+    for pit in [0, 1, 2, 3, 4, 5]:
+        onClick = if(isTurn && arrayGet(pits, near * 7 + pit), uiMove(game, {'pit': pit}))
+        arrayPush(nearPits, mancalaPit(view, near * 7 + pit, 'pit' + uiAdvice(game, 'pit', pit), onClick))
+        arrayPush(farPits, mancalaPit(view, (1 - near) * 7 + 5 - pit, 'pit'))
+    endfor
+    return uiDiv('mancala', [ \
+        mancalaPit(view, (1 - near) * 7 + 6, 'store'), \
+        uiDiv('pits', [farPits, nearPits]), \
+        mancalaPit(view, near * 7 + 6, 'store') \
+    ])
+endfunction
+
+
+# A pit, or a store, and its seeds - they're scattered around the middle
+function mancalaPit(view, pit, class, onClick):
+    count = arrayGet(objectGet(view, 'pits'), pit)
+    seeds = []
+    while arrayLength(seeds) < count:
+        seed = arrayLength(seeds)
+        angle = seed * 2.4
+        radius = 9 * mathSqrt(seed)
+        attr = { \
+            'cx': mathRound(50 + radius * mathCos(angle)), \
+            'cy': mathRound(50 + radius * mathSin(angle)), \
+            'r': 8, \
+            'fill': uiColor((seed * 5 + pit) % 7) \
+        }
+        arrayPush(seeds, uiShape('circle', attr))
+    endwhile
+    elem = [uiSvg('seeds', 100, 100, seeds), uiSpan('count', count)]
+    pitClass = class + if(pit == objectGet(view, 'last'), ' last', '')
+    style = '--p: ' + uiColor(if(pit < 7, 0, 1))
+    return if(onClick, uiButton(pitClass, elem, onClick, style), uiDiv(pitClass, elem, style))
+endfunction

@@ -1,0 +1,232 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+
+
+# Mock everything that a page does, including its sounds
+function testMockAll(data):
+    unittestMockAll(data)
+    unittestMockOneGeneric('windowPlaySound')
+endfunction
+
+
+#
+# Games
+#
+
+
+# Create the game object for a main screen
+function testMain(view, members):
+    game = { \
+        'id': 1, \
+        'local': {}, \
+        'localFn': testOnLocal, \
+        'now': 0, \
+        'phase': 'play', \
+        'players': [ \
+            {'name': 'Ann', 'avatar': '🦊', 'here': true, 'gone': false, 'wins': 0}, \
+            {'name': 'Bob', 'avatar': '🐸', 'here': true, 'gone': false, 'wins': 0}, \
+            {'name': 'Cat', 'avatar': '🐱', 'here': true, 'gone': false, 'wins': 0} \
+        ], \
+        'view': view, \
+        'waiting': [] \
+    }
+    return if(members != null, objectAssign(game, members), game)
+endfunction
+
+
+# Create the game object for the first player's phone, when it's their turn
+function testPhone(view, members):
+    game = objectAssign(testMain(view), {'moveFn': testOnMove, 'seat': 0, 'waiting': [0]})
+    return if(members != null, objectAssign(game, members), game)
+endfunction
+
+
+function testOnLocal(name, value):
+    systemLog('local ' + name + ' ' + jsonStringify(value))
+endfunction
+
+
+function testOnMove(move):
+    systemLog('move ' + jsonStringify(move))
+endfunction
+
+
+# Get an event handler that logs some text
+function testOnEvent(text):
+    return systemPartial(testOnEventLog, text)
+endfunction
+
+
+function testOnEventLog(text):
+    systemLog(text)
+endfunction
+
+
+# Create an array that's all null, but for some of its values
+function testSparse(size, values):
+    array = arrayNewSize(size, null)
+    for key in objectKeys(values):
+        arraySet(array, numberParseInt(key), objectGet(values, key))
+    endfor
+    return array
+endfunction
+
+
+# Get a function that ignores its arguments and returns a value
+function testReturn(value):
+    return systemPartial(testReturnValue, value)
+endfunction
+
+
+function testReturnValue(value):
+    return value
+endfunction
+
+
+#
+# Elements
+#
+
+
+# Get an element model's outline - a line for each element, with its tag, class, other attributes, events, and text
+function testOutline(model, indent):
+    indent = if(indent != null, indent, '')
+    lines = []
+    if systemType(model) == 'array':
+        for item in model:
+            arrayExtend(lines, testOutline(item, indent))
+        endfor
+    elif model != null && objectHas(model, 'text'):
+        arrayPush(lines, indent + '"' + objectGet(model, 'text') + '"')
+    elif model != null:
+        line = indent + objectGet(model, 'html', objectGet(model, 'svg'))
+        attr = objectGet(model, 'attr')
+        attr = if(attr != null, attr, {})
+        if objectGet(attr, 'class'):
+            line = line + '.' + stringReplace(stringTrim(objectGet(attr, 'class')), ' ', '.')
+        endif
+        for name in objectKeys(attr):
+            value = objectGet(attr, name)
+            if value != null && name != 'class' && name != 'type':
+                line = line + ' ' + name + '=' + value
+            endif
+        endfor
+        callback = objectGet(model, 'callback')
+        if callback != null:
+            line = line + ' @' + arrayJoin(objectKeys(callback), ' @')
+        endif
+
+        # An element's lone text is on its line
+        elems = testOutline(objectGet(model, 'elem'), indent + '  ')
+        if arrayLength(elems) == 1 && stringStartsWith(stringTrim(arrayGet(elems, 0)), '"'):
+            arrayPush(lines, line + ' ' + stringTrim(arrayGet(elems, 0)))
+        else:
+            arrayPush(lines, line)
+            arrayExtend(lines, elems)
+        endif
+    endif
+    return lines
+endfunction
+
+
+# Get the outlines of a board's cells that aren't plain
+function testCells(board, plain):
+    lines = []
+    for cell, ixCell in objectGet(board, 'elem'):
+        line = arrayJoin(testOutline(cell), ' ')
+        if arrayIndexOf(plain, line) == -1:
+            arrayPush(lines, ixCell + ': ' + regexReplace(regexNew(' +'), line, ' '))
+        endif
+    endfor
+    return lines
+endfunction
+
+
+# Find an element model's element with a class - null if there isn't one
+function testFind(model, class):
+    if systemType(model) == 'array':
+        for item in model:
+            found = testFind(item, class)
+            if found != null:
+                return found
+            endif
+        endfor
+    elif model != null && !objectHas(model, 'text'):
+        attr = objectGet(model, 'attr')
+        classes = if(attr != null, objectGet(attr, 'class'))
+        if classes != null && arrayIndexOf(stringSplit(classes, ' '), class) != -1:
+            return model
+        endif
+        return testFind(objectGet(model, 'elem'), class)
+    endif
+    return null
+endfunction
+
+
+#
+# Controls
+#
+
+
+# Get an element model's controls - each is an array of its text and its event handler. The handler is called like MarkdownUp
+# does - the key's code follows a "keyup" event's arguments, and the position follows a click's.
+function testControls(model):
+    controls = []
+    if systemType(model) == 'array':
+        for item in model:
+            arrayExtend(controls, testControls(item))
+        endfor
+    elif model != null && !objectHas(model, 'text'):
+        callback = objectGet(model, 'callback')
+        if callback != null:
+            for event in objectKeys(callback):
+                text = arrayJoin(testText(model), ' ')
+                handler = objectGet(callback, event)
+                arrayPush(controls, [ \
+                    if(text, text, event), \
+                    if(event == 'keyup', systemPartial(handler, 13), systemPartial(handler, 14, 7, 30, 30)) \
+                ])
+            endfor
+        endif
+        arrayExtend(controls, testControls(objectGet(model, 'elem')))
+    endif
+    return controls
+endfunction
+
+
+# Get the text in an element model, but for the blanks
+function testText(model):
+    texts = []
+    if systemType(model) == 'array':
+        for item in model:
+            arrayExtend(texts, testText(item))
+        endfor
+    elif model != null && objectHas(model, 'text'):
+        return if(stringTrim(objectGet(model, 'text')), [objectGet(model, 'text')], [])
+    elif model != null:
+        return testText(objectGet(model, 'elem'))
+    endif
+    return texts
+endfunction
+
+
+# Use each of an element model's controls, and get what each did - what a game's controls do is logged by "testOnMove" and
+# "testOnLocal"
+async function testUse(model, data):
+    results = []
+    for control in testControls(model):
+        handler = arrayGet(control, 1)
+        testMockAll(data)
+        handler()
+        effects = []
+        for call in unittestMockEnd():
+            isLog = arrayGet(call, 0) == 'systemLog'
+            arrayPush(effects, if(isLog, arrayGet(arrayGet(call, 1), 0), arrayGet(call, 0) + ' ' + jsonStringify(arrayGet(call, 1))))
+        endfor
+        arrayPush(results, arrayGet(control, 0) + ' => ' + arrayJoin(effects, ', '))
+    endfor
+    return results
+endfunction

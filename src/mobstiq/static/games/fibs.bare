@@ -1,0 +1,55 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Fibs
+function fibsRender(game):
+    view = objectGet(game, 'view')
+    phase = objectGet(view, 'phase')
+    isPhone = objectHas(game, 'seat')
+    isAnswering = objectGet(view, 'answering') && objectHas(game, 'moveFn')
+    question = [ \
+        uiRound('Fact', objectGet(view, 'round'), objectGet(view, 'rounds'), objectGet(view, 'multiple')), \
+        uiDiv('question', objectGet(view, 'fact')) \
+    ]
+
+    # Writing a fib?
+    if phase == 'write':
+        if !isPhone:
+            return uiDiv('quiz', [question, uiDiv('note', 'Fill in the blank with a fib that everyone will believe')])
+        elif !isAnswering:
+            return uiDiv('quiz', [question, uiDiv('note', if(objectGet(view, 'truth'), 'You know the truth! Shhh…', '🤞 Good one!'))])
+        endif
+        id = 'fib' + objectGet(view, 'round')
+        onFib = systemPartial(fibsOnFib, game, id)
+        return uiDiv('quiz', [question, uiInput(id, '', 'Your fib', 32, onFib), uiButton('button big', 'Fib!', onFib)])
+    endif
+
+    # Finding the truth, or who wrote what?
+    options = []
+    for option, index in objectGet(view, 'options'):
+        isMine = isPhone && index == objectGet(view, 'mine')
+        text = objectGet(option, 'text')
+        if phase == 'vote':
+            onClick = if(isAnswering && !isMine, uiMove(game, {'option': index}))
+            elem = [uiSpan('option-text', text), if(isMine, uiSpan('note', 'yours'))]
+            arrayPush(options, if(isPhone, uiButton('option', elem, onClick), uiDiv('option', elem)))
+        else:
+            authors = objectGet(option, 'authors')
+            arrayPush(options, uiDiv('option' + if(authors, '', ' right'), [ \
+                uiSpan('option-text', text), \
+                uiSpan('note', if(authors, ['by ', uiAvatars(game, authors)], '✅ The truth!')), \
+                uiAvatars(game, objectGet(option, 'voters'), 'pop') \
+            ]))
+        endif
+    endfor
+    return uiDiv('quiz', [question, uiDiv('options' + if(arrayLength(options) > 4, ' many', ''), options)])
+endfunction
+
+
+async function fibsOnFib(game, id):
+    moveFn = objectGet(game, 'moveFn')
+    moveFn({'fib': documentInputValue(id)})
+endfunction

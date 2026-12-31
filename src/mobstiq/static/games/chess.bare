@@ -1,0 +1,99 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# The pieces - the last character keeps a phone from showing the pawn as an emoji
+chessPieces = {'k': '♚\ufe0e', 'q': '♛\ufe0e', 'r': '♜\ufe0e', 'b': '♝\ufe0e', 'n': '♞\ufe0e', 'p': '♟\ufe0e'}
+
+
+# Render chess. Each player's pieces start at the bottom of their phone. The player taps a piece, then where it goes.
+function chessRender(game):
+    view = objectGet(game, 'view')
+    seat = objectGet(game, 'seat')
+    board = chessBoard(game)
+    whiteTook = chessTaken(view, false)
+    blackTook = chessTaken(view, true)
+    if seat == null:
+        return uiDiv('chess-main', [ \
+            uiDiv('taken black', whiteTook), \
+            uiDiv('stage', board), \
+            uiDiv('taken white', blackTook) \
+        ])
+    endif
+
+    # Promoting a pawn?
+    promote = uiLocal(game, 'selected')
+    if systemType(promote) == 'object':
+        choices = []
+        for piece in ['q', 'r', 'b', 'n']:
+            move = {'from': objectGet(promote, 'from'), 'to': objectGet(promote, 'to'), 'promote': piece}
+            arrayPush(choices, uiButton('button promote' + uiAdvice(game, 'promote', piece), objectGet(chessPieces, piece), uiMove(game, move)))
+        endfor
+        return [board, uiDiv('buttons', choices)]
+    endif
+
+    offer = objectGet(view, 'draw')
+    label = if(offer == null, 'Offer a draw', if(offer == seat, 'You offered a draw', 'Accept the draw'))
+    onDraw = if(uiIsWaiting(game) && offer != seat, uiMove(game, {'draw': true}))
+    return [ \
+        uiDiv('taken' + if(seat == 0, ' black', ' white'), if(seat == 0, whiteTook, blackTook)), \
+        board, \
+        uiDiv('taken' + if(seat == 0, ' white', ' black'), if(seat == 0, blackTook, whiteTook)), \
+        if(objectHas(game, 'moveFn'), uiButton('button small' + uiAdvice(game, 'draw', true), label, onDraw)) \
+    ]
+endfunction
+
+
+# The chess board
+function chessBoard(game):
+    view = objectGet(game, 'view')
+    board = objectGet(view, 'board')
+    moves = objectGet(view, 'moves')
+    last = objectGet(view, 'last')
+    isFlipped = objectGet(game, 'seat') == 1
+    selected = uiLocal(game, 'selected')
+    targets = if(systemType(selected) == 'number', objectGet(moves, '' + selected, []), [])
+
+    cells = []
+    while arrayLength(cells) < 64:
+        index = arrayLength(cells)
+        cell = if(isFlipped, 63 - index, index)
+        piece = stringSlice(board, cell, cell + 1)
+        isPiece = piece != '.'
+        isTarget = arrayIndexOf(targets, cell) != -1
+        if isTarget:
+            move = {'from': selected, 'to': cell}
+            isPromote = stringLower(stringSlice(board, selected, selected + 1)) == 'p' && (cell < 8 || cell >= 56)
+            onClick = if(isPromote, uiSetLocal(game, 'selected', move), uiMove(game, move))
+        else:
+            onClick = if(objectHas(moves, '' + cell), uiSetLocal(game, 'selected', cell))
+        endif
+        class = if((mathFloor(cell / 8) + cell) % 2 == 1, 'dark', 'light') + \
+            if(last != null && arrayIndexOf(last, cell) != -1, ' last', '') + \
+            if(cell == selected, ' selected', '') + \
+            if(cell == objectGet(view, 'check'), ' check', '') + \
+            if(isTarget, if(isPiece, ' capture', ' target'), '') + \
+            uiAdvice(game, 'from', cell) + \
+            uiAdvice(game, 'to', cell)
+        pieceClass = if(piece == stringUpper(piece), 'piece white', 'piece black')
+        arrayPush(cells, uiCell(class, if(isPiece, uiSpan(pieceClass, objectGet(chessPieces, stringLower(piece)))), onClick))
+    endwhile
+    return uiBoard('chess', 8, cells)
+endfunction
+
+
+# Get the white or black pieces that were taken
+function chessTaken(view, isWhite):
+    pieces = []
+    i = 0
+    while i < stringLength(objectGet(view, 'taken')):
+        piece = stringSlice(objectGet(view, 'taken'), i, i + 1)
+        if (piece == stringUpper(piece)) == isWhite:
+            arrayPush(pieces, objectGet(chessPieces, stringLower(piece)))
+        endif
+        i = i + 1
+    endwhile
+    return arrayJoin(pieces, '')
+endfunction

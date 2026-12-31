@@ -1,0 +1,362 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+
+#
+# The mobstiq user interface elements - see mobstiq.css
+#
+# A game's render function gets a game object - the back-end's "GameState" for the screen, and these:
+#
+# - info - the game's "GameInfo"
+# - now - the back-end's current time, in milliseconds since the epoch
+# - local - what only this screen knows about the game (e.g., the selected piece)
+# - localFn - the function that sets a value of "local" and renders the game
+# - moveFn - the function that makes a move. It's not there if the player can't make one (e.g., the main screen).
+#
+# An element is an element model, text, a number, null, or an array of elements.
+#
+
+
+#
+# Elements
+#
+
+
+# Get the element model of an element
+function uiElem(elem):
+    type = systemType(elem)
+    if type == 'string' || type == 'number':
+        return {'text': '' + elem}
+    elif type == 'array':
+        elems = []
+        for item in elem:
+            arrayPush(elems, uiElem(item))
+        endfor
+        return elems
+    endif
+    return elem
+endfunction
+
+
+function uiDiv(class, elem, style):
+    return {'html': 'div', 'attr': {'class': class, 'style': style}, 'elem': uiElem(elem)}
+endfunction
+
+
+function uiSpan(class, elem, style):
+    return {'html': 'span', 'attr': {'class': class, 'style': style}, 'elem': uiElem(elem)}
+endfunction
+
+
+# A button - it's disabled if its function is null. An event other than "click" is for games where every millisecond counts.
+function uiButton(class, elem, onClick, style, event):
+    return { \
+        'html': 'button', \
+        'attr': {'type': 'button', 'class': class, 'style': style, 'disabled': if(onClick, null, 'disabled')}, \
+        'elem': uiElem(elem), \
+        'callback': if(onClick, objectNew(if(event, event, 'click'), onClick)) \
+    }
+endfunction
+
+
+# A text input. What's typed is kept when the page is rendered again.
+function uiInput(id, value, placeholder, maxLength, onEnter):
+    typed = documentInputValue(id)
+    return { \
+        'html': 'input', \
+        'attr': { \
+            'autocomplete': 'off', \
+            'class': 'input', \
+            'enterkeyhint': 'send', \
+            'id': id, \
+            'maxlength': '' + maxLength, \
+            'placeholder': placeholder, \
+            'type': 'text', \
+            'value': if(typed == null, value, typed) \
+        }, \
+        'callback': {'keyup': systemPartial(uiInputOnKeyup, onEnter)} \
+    }
+endfunction
+
+
+async function uiInputOnKeyup(onEnter, keyCode):
+    if keyCode == 13:
+        return onEnter()
+    endif
+endfunction
+
+
+# An SVG image, and its shapes
+function uiSvg(class, width, height, elem):
+    return { \
+        'svg': 'svg', \
+        'attr': {'class': class, 'viewBox': '0 0 ' + width + ' ' + height}, \
+        'elem': elem \
+    }
+endfunction
+
+
+function uiShape(shape, attr, elem, onClick):
+    return {'svg': shape, 'attr': attr, 'elem': uiElem(elem), 'callback': if(onClick, {'click': onClick})}
+endfunction
+
+
+# A pad that's swiped to move - the move's argument is the direction. A tap is a swipe from the middle of the pad, if it's allowed.
+function uiSwipe(game, name, isTap):
+    return { \
+        'html': 'mobstiq-swipe', \
+        'attr': {'id': 'swipe', 'tap': if(isTap, 'tap')}, \
+        'callback': {'swipe': systemPartial(uiOnValue, game, 'swipe', {}, name, false)} \
+    }
+endfunction
+
+
+# Make a move with an element's value - see mobstiq.js
+async function uiOnValue(game, id, move, name, isJSON):
+    value = documentInputValue(id)
+    move = objectCopy(move)
+    objectSet(move, name, if(isJSON, jsonParse(value), value))
+    moveFn = objectGet(game, 'moveFn')
+    moveFn(move)
+endfunction
+
+
+# Get part of what's typed - there may not be enough of it yet
+function uiSlice(text, start, end):
+    length = stringLength(text)
+    return stringSlice(text, mathMin(start, length), mathMin(end, length))
+endfunction
+
+
+uiKeyRows = ['q w e r t y u i o p', 'a s d f g h j k l', 'z x c v b n m']
+
+
+# A keyboard - the phone's own keyboard closes when the page is rendered again. It types the game's local "typed", up to a length.
+# The marks, if any, are a map of letter to the letter's class.
+function uiKeyboard(game, length, onEnter, marks):
+    typed = uiLocal(game, 'typed', '')
+    rows = []
+    for row, ixRow in uiKeyRows:
+        keys = []
+        for letter in stringSplit(row, ' '):
+            onLetter = if(stringLength(typed) < length, uiSetLocal(game, 'typed', typed + letter))
+            arrayPush(keys, uiKey(letter, if(marks != null, objectGet(marks, letter, ''), ''), stringUpper(letter), onLetter))
+        endfor
+        if ixRow == 2:
+            onDelete = if(typed, uiSetLocal(game, 'typed', stringSlice(typed, 0, stringLength(typed) - 1)))
+            keys = arrayExtend([uiKey('enter', 'wide', '✓', onEnter)], arrayExtend(keys, [uiKey('backspace', 'wide', '⌫', onDelete)]))
+        endif
+        arrayPush(rows, uiDiv('keys', keys))
+    endfor
+    return uiDiv('keyboard', rows)
+endfunction
+
+
+# A keyboard's key - mobstiq.js presses it when the real key is
+function uiKey(key, class, elem, onKey):
+    button = uiButton('key ' + class, elem, onKey, null, 'pointerdown')
+    objectSet(objectGet(button, 'attr'), 'data-key', key)
+    return button
+endfunction
+
+
+#
+# Moves
+#
+
+
+# Get the function that makes a move - null if the player can't
+function uiMove(game, move):
+    moveFn = objectGet(game, 'moveFn')
+    return if(moveFn, systemPartial(moveFn, move))
+endfunction
+
+
+# Is the game waiting on the player?
+function uiIsWaiting(game):
+    return objectHas(game, 'moveFn') && arrayIndexOf(objectGet(game, 'waiting'), objectGet(game, 'seat')) != -1
+endfunction
+
+
+# Get the class of the element that makes the move that the player's hint says to, if they asked for one - it starts with a space
+function uiAdvice(game, name, value):
+    hint = objectGet(game, 'hint')
+    return if(hint != null && objectGet(hint, name) == value, ' advice', '')
+endfunction
+
+
+# Get, and get the function that sets, what only this screen knows
+function uiLocal(game, name, default):
+    return objectGet(objectGet(game, 'local'), name, default)
+endfunction
+
+
+function uiSetLocal(game, name, value):
+    return systemPartial(objectGet(game, 'localFn'), name, value)
+endfunction
+
+
+#
+# Players
+#
+
+
+uiColors = [ \
+    '#ff4d5e', '#2f8dff', '#ffc21a', '#2fd673', '#b465ff', '#ff8a3d', \
+    '#17d4d4', '#ff6fb5', '#b4e23c', '#8f9bff', '#e8a87c', '#d5dbe6' \
+]
+
+
+# Get a player's color
+function uiColor(seat):
+    return arrayGet(uiColors, seat % arrayLength(uiColors))
+endfunction
+
+
+# Get a player's name
+function uiName(game, seat):
+    return objectGet(arrayGet(objectGet(game, 'players'), seat), 'name')
+endfunction
+
+
+# A player's avatar, in their color
+function uiAvatar(game, seat, class):
+    avatar = objectGet(arrayGet(objectGet(game, 'players'), seat), 'avatar')
+    return uiSpan('avatar' + if(class, ' ' + class, ''), avatar, '--p: ' + uiColor(seat))
+endfunction
+
+
+# Several players' avatars
+function uiAvatars(game, seats, class):
+    elems = []
+    for seat in seats:
+        arrayPush(elems, uiAvatar(game, seat, class))
+    endfor
+    return uiSpan('avatars', elems)
+endfunction
+
+
+# A player's avatar and name, and maybe more. It's a button if it has a function.
+function uiPlayer(game, seat, class, elem, onClick):
+    elems = [uiAvatar(game, seat), uiSpan('player-name', uiName(game, seat)), elem]
+    playerClass = 'player' + if(class, ' ' + class, '')
+    style = '--p: ' + uiColor(seat)
+    return if(onClick, uiButton(playerClass, elems, onClick, style), uiDiv(playerClass, elems, style))
+endfunction
+
+
+#
+# Game pieces
+#
+
+
+# A board of square cells
+function uiBoard(class, columns, cells):
+    style = '--columns: ' + columns + '; --rows: ' + mathCeil(arrayLength(cells) / columns)
+    return uiDiv('board ' + class, cells, style)
+endfunction
+
+
+# A board's cell - it's a button if it has a function
+function uiCell(class, elem, onClick, style):
+    return if(onClick, uiButton('cell ' + class, elem, onClick, style), uiDiv('cell ' + class, elem, style))
+endfunction
+
+
+# Two players' boards side by side, or anything else that shares the main screen's stage
+function uiStages(elems, columns):
+    stages = []
+    for elem in elems:
+        arrayPush(stages, uiDiv('stage', elem))
+    endfor
+    return uiDiv('stages', stages, '--columns: ' + if(columns, columns, arrayLength(elems)))
+endfunction
+
+
+# The pips of each of a die's faces - 1 through 9 is left to right, then top to bottom
+uiDiePips = [[], [5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]]
+
+
+# A die - zero is a hidden one
+function uiDie(face, class, onClick):
+    pips = []
+    for pip in arrayGet(uiDiePips, face):
+        x = 25 + 25 * ((pip - 1) % 3)
+        y = 25 + 25 * mathFloor((pip - 1) / 3)
+        arrayPush(pips, uiShape('circle', {'cx': x, 'cy': y, 'r': 10}))
+    endfor
+    elem = if(face, uiSvg('pips', 100, 100, pips), '?')
+    dieClass = 'die' + if(face, '', ' hidden') + if(class, ' ' + class, '')
+    return if(onClick, uiButton(dieClass, elem, onClick), uiDiv(dieClass, elem))
+endfunction
+
+
+uiSuits = {'S': '♠', 'H': '♥', 'D': '♦', 'C': '♣'}
+
+
+# A playing card (e.g., "10H")
+function uiCard(card, class, onClick):
+    length = stringLength(card)
+    suit = stringSlice(card, length - 1)
+    elems = [ \
+        uiSpan('rank', stringSlice(card, 0, length - 1)), \
+        uiSpan('suit', objectGet(uiSuits, suit)) \
+    ]
+    cardClass = 'card' + if(suit == 'H' || suit == 'D', ' red', '') + if(class, ' ' + class, '')
+    return if(onClick, uiButton(cardClass, elems, onClick), uiDiv(cardClass, elems))
+endfunction
+
+
+uiChoiceShapes = ['▲', '◆', '●', '■']
+
+
+# A question's choices. On a phone, they're buttons until the player picks one - "pick". On the main screen, "picks" is the seats
+# of the players that picked each. If "right" isn't null, it's the right choice.
+function uiChoices(game, choices, pick, right, picks):
+    elems = []
+    for choice, ixChoice in choices:
+        class = 'choice choice' + ixChoice
+        if right != null:
+            class = class + if(ixChoice == right, ' right', ' wrong')
+        elif pick != null && ixChoice != pick:
+            class = class + ' wrong'
+        endif
+        arrayPush(elems, uiButton( \
+            class + if(ixChoice == pick, ' picked', ''), \
+            [ \
+                uiSpan('choice-shape', arrayGet(uiChoiceShapes, ixChoice)), \
+                uiSpan('choice-text', choice), \
+                if(picks, uiAvatars(game, arrayGet(picks, ixChoice))) \
+            ], \
+            if(uiIsWaiting(game), uiMove(game, {'choice': ixChoice})) \
+        ))
+    endfor
+    return uiDiv('choices', elems)
+endfunction
+
+
+# The points that a player got, if any
+function uiGain(gain):
+    return uiDiv('gain' + if(gain > 0, ' good', ''), if(gain > 0, '+' + gain, if(gain, gain, 'No points')))
+endfunction
+
+
+# The number of the round, if the game has them, and what its points are multiplied by
+function uiRound(name, round, rounds, multiple):
+    return uiDiv('round', [ \
+        name + ' ' + round + ' of ' + rounds, \
+        if(multiple > 1, uiSpan('multiple', multiple + '× points!')) \
+    ])
+endfunction
+
+
+# The bar that shows how much time is left. It's rendered part way through its animation.
+function uiTimer(game):
+    if !objectHas(game, 'deadline'):
+        return null
+    endif
+    duration = objectGet(game, 'duration')
+    elapsed = mathMax(0, objectGet(game, 'now') - (objectGet(game, 'deadline') - duration))
+    style = 'animation-duration: ' + duration + 'ms; animation-delay: -' + mathRound(elapsed) + 'ms'
+    return uiDiv('timer', uiDiv('timer-left', null, style))
+endfunction

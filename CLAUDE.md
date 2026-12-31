@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-mobstiq is a local multiplayer game host. A Python back-end ([chisel](https://github.com/craigahobbs/chisel) WSGI app served by waitress) holds the player and game state. The front-end is written in BareScript and runs in the browser through MarkdownUp. One "main" screen (for example a TV) shows a QR code. Players scan it on their phones, which opens the "controller" view (`#var.vView='control'`). From there they register, pick a game, join it and take turns.
+mobstiq is a party game host: 26 games for a TV, with the players' phones as the controllers. A Python back-end ([chisel](https://github.com/craigahobbs/chisel) WSGI app served by waitress) holds the party and runs the games' rules. The front-end is written in BareScript and runs in the browser through MarkdownUp. The "main" screen (the TV) shows a QR code. Players scan it on their phones, which opens the "control" view (`/play`, which redirects to `/#var.vView='control'`). From there they register, pick a game, join it, and play.
 
 ## Build system
 
@@ -17,34 +17,57 @@ The build uses [python-build](https://github.com/craigahobbs/python-build). On f
 | `make test TEST=tests.test_app.TestApp.test_init` | Run a single Python test (also works with `make cover`) |
 | `make cover` | Branch coverage. **Fails below 100%.** |
 | `make lint` | pylint. Docstring warnings are disabled in the `Makefile`. |
-| `make test-app` | BareScript checks: static analysis (`bare -x` on `static/*.bare` and the test files, `bare -s` on `runTests.bare`), then the BareScript unit tests (`bare -d`) |
-| `make test-app TEST=testMobstiq` | Run a single BareScript test |
+| `make test-app` | BareScript checks: static analysis (`bare -x` on `static/*.bare`, `static/games/*.bare`, and the test files, `bare -s` on `runTests.bare`), then the BareScript unit tests (`bare -d`). **Fails below 100% coverage.** |
+| `make test-app TEST=testMobstiqRender` | Run a single BareScript test |
+| `make fun ARGS='-g chess'` | Bots play the games to measure how much fun they are (all of them without `-g`, which takes a while) |
 | `make run ARGS='-n -v'` | Run the app locally (`-n` skips opening a browser, `-v` turns on access logging, `-p` sets the port, `-c` sets the config file) |
 
 ## Architecture
 
-**Back-end (`src/mobstiq/app.py`).** `Mobstiq` is a `chisel.Application`. All API request and response types are defined in Schema Markdown in `src/mobstiq/static/mobstiq.smd`, which is parsed at import time into `MOBSTIQ_TYPES`. Every `@chisel.action` refers to its types by name, so a new API needs a matching `action` in `mobstiq.smd` and a matching `self.add_request(...)` call in `Mobstiq.__init__`.
+**The rules run on the back-end.** The front-end only renders what the back-end sends and sends moves back, so a phone never has anything its player shouldn't see (another player's cards, the word that's being drawn), and the games can be tested, and played by bots, without a browser.
 
-**State.** The only state is a JSON config file, `mobstiq.json` by default. `main.py` looks for it in the current directory first, then in `$HOME`. `ConfigManager` is a lock-guarded context manager: `with ctx.app.config(save=True) as config:` writes the file back on exit unless `config['noSave']` is set. The config holds `players` (keyed by UUID) and at most one `game`. A game is in setup until `game['current']` is set by `gameStart`. After that, `gameUpdate` stores an opaque `state` from the current player and passes the turn to the next player.
+**Back-end (`src/mobstiq/`).**
+- `app.py` - `Mobstiq` is a `chisel.Application`. The API is defined in Schema Markdown in `static/mobstiq.smd`, which is parsed at import time into `MOBSTIQ_TYPES`. A new API needs an `action` in `mobstiq.smd` and a `self.add_request(...)` call in `Mobstiq.__init__`. `with ctx.app.party() as party:` takes the party's lock, and saves the players on exit if `party.unsaved` is set.
+- `party.py` - `Party` has the players, who's here, and the game: none, in setup (`game_class` is set but `game` isn't), being played, or over (`game.winners` isn't `None`). `Party.state` is everything a screen needs. The state has a tag, and a screen that already has it gets only the tag back.
+- `game.py` - the base classes of the games: `Game`, `TurnGame` (players take turns), and `RoundGame` (everyone answers at once, in timed phases).
+- `games/` - the rules of each game, one class per file, listed in `GAMES` in `games/__init__.py`.
+- `computers/` - the computer players of the games whose `INFO` has `'computer': True`. `search.py` looks ahead (alpha-beta, one move deeper at a time, up to a number of positions), and each game has a `Position`, which is only what's needed to think fast - the rules are the game's own functions. `COMPUTERS` maps a game to the function that chooses its moves. Battleship's isn't a search - it only looks at its own player's `view`.
 
-**Front-end (`src/mobstiq/static/`).** `index.html` is a MarkdownUp shell that includes `mobstiq.bare` and calls `mobstiqMain()`. The MarkdownUp runtime files under `./markdown-up/` are served by `chisel.create_doc_requests()`. The UI stays in sync by polling `gameState` every 250 ms and re-rendering whenever the state changes.
+**State.** The players (names, avatars, and wins) are saved in a JSON config file, `mobstiq.json` by default. `main.py` looks for it in the current directory first, then in `$HOME`. The game is only in memory. A player ID is a secret that only the player's own phone has - everything else identifies players by their seat, their index in the game's players.
 
-**Static files have to be registered in three places.** Any new file under `static/` must be added to:
-1. `Mobstiq.__init__` (`self.add_static(...)`)
-2. `[tool.setuptools.package-data]` in `pyproject.toml`
-3. The expected request list in `src/tests/test_app.py` (`test_init` and `test_init_missing_config`)
+**Computer players.** A computer player has a seat like anyone else, and `Party.computers` has its level. `Party.advance` starts a `Thought` when the game is waiting on one, and makes the move once it's ready. A `Thought` is the only thread: it works on a copy of the game, so the screens never wait for it. A hint is a `Thought` too, at no level, which means the best move - it's only for a player that's alone with the computer, and only in their own state (`hint`). `uiAdvice` makes the element that makes that move glow.
 
-**Game plugin contract.** Games are listed in `GAMES` in `app.py` with a name, an include path, an entry function, and the minimum and maximum number of players. The `gameInclude` action returns generated BareScript that includes the active game's `.bare` file and sets `mobstiqGameIncludeFunction`. `mobstiqRunGame` loads it with `include 'gameInclude'` and calls the entry function with a `gameObj`:
-- `self`: the player on this device, or `null` on the main screen
-- `players`: the players, in turn order
-- `game`: the `CurrentGame` from the back-end, including its opaque `state`
-- `updateFn(state)`: only present when it is this device's turn
-- `stopFn()`: only present for players in the game
+**Time.** There are no timers. `Game.advance(now)` runs whenever any screen asks for the state, and calls `timeout` for each timer that ran out on the way. Rules use `self.now` and `self.rand`, never `time` or `random`, so that games can be simulated.
 
-To add a game, write `games/<name>.bare` (`games/ticTacToe.bare` is the reference implementation), add an entry to `GAMES`, and register the file as a static in all three places above.
+**Front-end (`src/mobstiq/static/`).**
+- `index.html` is a MarkdownUp shell that includes `mobstiq.bare` and calls `mobstiqMain()`. The MarkdownUp files under `./markdown-up/` are served by `chisel.create_doc_requests()`.
+- `mobstiq.bare` - the application: polling, the event handlers, and the pages of the main screen and the phone. MarkdownUp drops the timer after every event handler, so every handler must end in `mobstiqUpdate`, which sets it again.
+- `ui.bare` - the elements that the games share, and the game object that they're given (documented at the top).
+- `games/<name>.bare` - how each game looks, on both the main screen and the phones.
+- `mobstiq.css`, and `mobstiq.js` for the little that BareScript can't do (drawing and swiping with a finger, a real keyboard, full screen). `mobstiq.js` has no tests - check changes to it in a browser.
+
+A page can be rendered at any time, which replaces all of its elements, so anything that a player is part way through is kept in the game's `local` object (`uiLocal`, `uiSetLocal`), and long CSS animations are given a start time.
+
+## Adding a game
+
+1. Rules: `src/mobstiq/games/<name>.py` and `GAMES`. `INFO` is the `GameInfo` struct in `mobstiq.smd`. Override `move` (or `take_turn`), `view`, and `timeout` and `left` if needed. `view(None)` is the main screen's. An invalid move raises `InvalidMove` and must not change the game. `tic_tac_toe.py` is the simplest example.
+2. Look: `src/mobstiq/static/games/<name>.bare` with a `<name>Render(game)` function, included in `mobstiq.bare`. Its styles go in `mobstiq.css`. Games in `GAMES` are registered as statics automatically, but any other new file in `static/` needs an `add_static` call in `Mobstiq.__init__`, and its extension in `[tool.setuptools.package-data]` in `pyproject.toml`.
+3. Add the file to the expected request list in `src/tests/test_app.py`.
+4. A bot in `src/tests/bots.py`. `test_games.py` and `test_render.py` then play the game with players leaving, and check every screen.
+5. Tests of the rules in `src/tests/test_games_*.py`, and of the look in `static/test/testGames*.bare`.
+6. `make fun ARGS='-g <name>'`, and tune the game until everyone has fun.
+
+To give a game a computer player, set `'computer': True` in its `INFO`, add its file in `computers/` to `COMPUTERS`, use `uiAdvice` on the elements that make its moves, and add its position to `POSITIONS` in `src/tests/test_computers.py`, which checks it against the game's rules. Play its levels against each other, and tune `LEVELS` until each clearly beats the one below.
+
+## Fun
+
+`src/tests/fun.py` measures how much fun each player has, from zero to 100, with bots of different skills in `src/tests/bots.py`. A player that has 60 or more had fun. The ingredients are at the top of the file. It's how the games were tuned: no one is eliminated early or waits long, and the last round is worth more, so there's hope until the end. `Game.UNDERDOGS` gives a bonus to players that haven't won in a while, in the party, action, and puzzle games (except Bingo and Echo).
+
+It's a stand-in for people. It finds long waits, foregone conclusions, and players that never win. It can't tell if something is funny, and shallow bots underrate the strategy classics.
 
 ## Tests
 
-- Python tests in `src/tests/` cover the back-end and must keep coverage at 100%. `src/tests/util.py:create_test_files` builds temporary config files for them.
-- BareScript tests live in `src/mobstiq/static/test/`. `runTests.bare` includes each `test*.bare` file and enforces `coverageMin`. You can also run them in a browser through `test/index.html`.
+- Python tests in `src/tests/` cover the back-end and must keep branch coverage at 100% (`fun.py` and `bots.py` included). `src/tests/util.py:create_test_files` builds temporary config files for them.
+- `src/tests/test_render.py` runs the real front-end on the real back-end's states for every game, and presses the controls. It's what catches the two sides disagreeing.
+- BareScript tests live in `src/mobstiq/static/test/`. `testHelpers.bare` has the mocks, and `testOutline`, which turns elements into readable lines. You can also run them in a browser through `test/index.html`.
 - Use the `bare-script` skill when writing or changing `.bare` files.

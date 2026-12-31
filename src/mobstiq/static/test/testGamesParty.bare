@@ -1,0 +1,605 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/bingo.bare'
+include '../games/doodle.bare'
+include '../games/fibs.bare'
+include '../games/hiveMind.bare'
+include '../games/impostor.bare'
+include '../games/trivia.bare'
+include 'testHelpers.bare'
+
+
+#
+# Bingo
+#
+
+
+function testBingoRender_main():
+    # The last ball is big
+    model = bingoRender(testMain({'balls': [7, 61, 16]}))
+    unittestDeepEqual(testOutline(testFind(model, 'ball')), [ \
+        'div.ball.pop style=--p: #2f8dff', \
+        '  span.ball-letter "I"', \
+        '  span.ball-number "16"' \
+    ])
+    board = testFind(model, 'board')
+    unittestEqual(arrayLength(objectGet(board, 'elem')), 80)
+    lines = []
+    for line in testOutline(board):
+        if stringIndexOf(line, 'ball-cell ') == -1:
+            arrayPush(lines, stringTrim(line))
+        endif
+    endfor
+    unittestDeepEqual(lines, [ \
+        'div.board.balls style=--columns: 16; --rows: 5', \
+        'div.cell.bingo-letter "B"', \
+        'div.cell.ball-cell.called "7"', \
+        'div.cell.bingo-letter "I"', \
+        'div.cell.ball-cell.last "16"', \
+        'div.cell.bingo-letter "N"', \
+        'div.cell.bingo-letter "G"', \
+        'div.cell.bingo-letter "O"', \
+        'div.cell.ball-cell.called "61"' \
+    ])
+
+    # No balls yet
+    unittestDeepEqual(testOutline(testFind(bingoRender(testMain({'balls': []})), 'ball')), ['div.ball "…"'])
+endfunction
+unittestRunTest('testBingoRender_main')
+
+
+async function testBingoRender_phone():
+    # The middle of the card is free
+    card = [5, 23, 45, 58, 70, 2, 17, 33, 52, 73, 14, 21, null, 47, 61, 8, 29, 35, 46, 67, 11, 22, 37, 55, 75]
+    view = {'card': card, 'marks': [12, 0], 'line': [0], 'ball': 75, 'penalty': false}
+    model = bingoRender(testPhone(view, {'waiting': []}))
+    unittestDeepEqual(testOutline(arrayGet(model, 0)), [ \
+        'div.ball.pop style=--p: #b465ff', \
+        '  span.ball-letter "O"', \
+        '  span.ball-number "75"' \
+    ])
+    unittestDeepEqual(arraySlice(testOutline(arrayGet(model, 1)), 0, 8), [ \
+        'div.board.bingo style=--columns: 5; --rows: 6', \
+        '  div.cell.bingo-letter "B"', \
+        '  div.cell.bingo-letter "I"', \
+        '  div.cell.bingo-letter "N"', \
+        '  div.cell.bingo-letter "G"', \
+        '  div.cell.bingo-letter "O"', \
+        '  div.cell.bingo-cell.marked.flash "5"', \
+        '  button.cell.bingo-cell @click "23"' \
+    ])
+    unittestEqual(arrayGet(testOutline(arrayGet(model, 1)), 18), '  div.cell.bingo-cell.marked "⭐"')
+    uses = testUse(model)
+    unittestEqual(arrayLength(uses), 24)
+    unittestEqual(arrayGet(uses, 0), '23 => move {"cell":1}')
+    unittestEqual(arrayGet(uses, 23), 'BINGO! => move {"bingo":true}')
+
+    # The player said "bingo" too soon
+    objectSet(view, 'penalty', true)
+    unittestDeepEqual(testControls(bingoRender(testPhone(view, {'waiting': []}))), [])
+endfunction
+unittestRunTest('testBingoRender_phone')
+
+
+#
+# Doodle
+#
+
+
+function testDoodleRender_main():
+    # The last guess is first
+    view = { \
+        'phase': 'draw', 'drawer': 0, 'hint': '_a_', \
+        'strokes': [{'color': '#1f2430', 'points': [1, 2, 3, 4]}, {'color': '#f03e4d', 'points': [5, 6]}], \
+        'guesses': [{'seat': 1, 'guess': 'dog'}, {'seat': 2, 'guess': 'cow'}], \
+        'gains': [{'seat': 2, 'gain': 100}] \
+    }
+    unittestDeepEqual(testOutline(doodleRender(testMain(view))), [ \
+        'div.doodle-main', \
+        '  div.stage', \
+        '    div.drawing', \
+        '      svg.strokes viewBox=0 0 1000 1000', \
+        '        polyline points=1 2 3 4 stroke=#1f2430', \
+        '        polyline points=5 6 5 6 stroke=#f03e4d', \
+        '  div.doodle-side', \
+        '    div.word "_A_"', \
+        '    div.rows', \
+        '      div.player.good style=--p: #ffc21a', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        span.player-name "Cat"', \
+        '        span.points "+100"', \
+        '      div.player style=--p: #ffc21a', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        span.player-name "Cat"', \
+        '        span.note "cow"', \
+        '      div.player style=--p: #2f8dff', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.player-name "Bob"', \
+        '        span.note "dog"' \
+    ])
+endfunction
+unittestRunTest('testDoodleRender_main')
+
+
+async function testDoodleRender_draw():
+    view = {'phase': 'draw', 'drawer': 0, 'strokes': [], 'guessing': false, 'letters': [3], 'last': null, 'gain': null}
+    game = testPhone(view, {'waiting': [1, 2], 'local': {'color': '#ffd43b'}})
+    unittestDeepEqual(testOutline(doodleRender(game)), [ \
+        'div.drawing', \
+        '  svg.strokes viewBox=0 0 1000 1000', \
+        '  mobstiq-pad color=#ffd43b id=doodle size=1000 @stroke', \
+        'div.colors', \
+        '  button.color style=--p: #1f2430 @click', \
+        '  button.color style=--p: #f03e4d @click', \
+        '  button.color style=--p: #ff922b @click', \
+        '  button.color.picked style=--p: #ffd43b @click', \
+        '  button.color style=--p: #37b24d @click', \
+        '  button.color style=--p: #339af0 @click', \
+        '  button.color style=--p: #9c36b5 @click', \
+        '  button.color style=--p: #a5673f @click', \
+        '  button.color style=--p: #ffffff @click', \
+        'div.buttons', \
+        '  button.button.small disabled=disabled "↩ Undo"', \
+        '  button.button.small disabled=disabled "🗑 Clear"' \
+    ])
+    unittestDeepEqual(testUse(doodleRender(game), {'documentInputValue': {'doodle': '[1,2]'}}), [ \
+        'stroke => documentInputValue ["doodle"], move {"color":"#ffd43b","points":[1,2]}', \
+        'click => local color "#1f2430"', \
+        'click => local color "#f03e4d"', \
+        'click => local color "#ff922b"', \
+        'click => local color "#ffd43b"', \
+        'click => local color "#37b24d"', \
+        'click => local color "#339af0"', \
+        'click => local color "#9c36b5"', \
+        'click => local color "#a5673f"', \
+        'click => local color "#ffffff"' \
+    ])
+
+    # The drawing can be undone
+    objectSet(view, 'strokes', [{'color': '#1f2430', 'points': [1, 2, 3, 4]}])
+    unittestDeepEqual(testUse(testFind(doodleRender(game), 'buttons')), [ \
+        '↩ Undo => move {"undo":true}', \
+        '🗑 Clear => move {"clear":true}' \
+    ])
+
+    # The first color is the default
+    model = doodleRender(testPhone(view, {'waiting': [1, 2]}))
+    unittestDeepEqual(testOutline(testFind(model, 'picked')), ['button.color.picked style=--p: #1f2430 @click'])
+
+    # The game's over
+    model = doodleRender(testMain(view, {'seat': 0}))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.drawing', \
+        '  svg.strokes viewBox=0 0 1000 1000', \
+        '    polyline points=1 2 3 4 stroke=#1f2430' \
+    ])
+endfunction
+unittestRunTest('testDoodleRender_draw')
+
+
+async function testDoodleRender_guess():
+    # The word is "ice cream"
+    view = {'phase': 'draw', 'drawer': 1, 'guessing': true, 'letters': [3, 5], 'last': null, 'gain': null}
+    model = doodleRender(testPhone(view, {'local': {'typed': 'icec'}}))
+    unittestDeepEqual(testOutline([arrayGet(model, 0), arrayGet(model, 1)]), [ \
+        'div.note "Look at the big screen!"', \
+        'div.blanks', \
+        '  span.letters', \
+        '    span.letter "I"', \
+        '    span.letter "C"', \
+        '    span.letter "E"', \
+        '  span.letters', \
+        '    span.letter "C"', \
+        '    span.letter ""', \
+        '    span.letter ""', \
+        '    span.letter ""', \
+        '    span.letter ""' \
+    ])
+    uses = testUse(model)
+    unittestEqual(arrayLength(uses), 28)
+    unittestEqual(arrayGet(uses, 0), 'Q => local typed "icecq"')
+    unittestEqual(arrayGet(uses, 19), '✓ => move {"guess":"ice c"}')
+
+    # The last guess was wrong
+    objectSet(view, 'last', 'ice cubes')
+    model = doodleRender(testPhone(view))
+    unittestDeepEqual(testText(arrayGet(model, 0)), ['"ice cubes" is wrong'])
+
+    # There's nothing to guess
+    unittestEqual(arrayLength(testControls(model)), 26)
+
+    # The player guessed it
+    objectSet(view, 'guessing', false)
+    unittestDeepEqual(testOutline(doodleRender(testPhone(view))), [ \
+        'div.cool', \
+        '  div.huge "🎉"' \
+    ])
+endfunction
+unittestRunTest('testDoodleRender_guess')
+
+
+function testDoodleRender_reveal():
+    # The drawer gets to keep looking at it
+    strokes = [{'color': '#1f2430', 'points': [1, 2, 3, 4]}]
+    view = {'phase': 'reveal', 'drawer': 0, 'strokes': strokes, 'guessing': false, 'letters': [3], 'last': null, 'gain': 50}
+    unittestDeepEqual(testOutline(doodleRender(testPhone(view, {'waiting': []}))), [ \
+        'div.gain.good "+50"', \
+        'div.drawing', \
+        '  svg.strokes viewBox=0 0 1000 1000', \
+        '    polyline points=1 2 3 4 stroke=#1f2430' \
+    ])
+    view = {'phase': 'reveal', 'drawer': 1, 'guessing': false, 'letters': [3], 'last': null, 'gain': 0}
+    unittestDeepEqual(testOutline(doodleRender(testPhone(view, {'waiting': []}))), ['div.gain "No points"'])
+endfunction
+unittestRunTest('testDoodleRender_reveal')
+
+
+#
+# Fibs
+#
+
+
+# Create a Fibs view
+function testFibsView(members):
+    view = {'round': 2, 'rounds': 5, 'multiple': 1, 'fact': 'A group of owls is a ____.', 'options': []}
+    return objectAssign(view, members)
+endfunction
+
+
+async function testFibsRender_write():
+    unittestDeepEqual(testOutline(fibsRender(testMain(testFibsView({'phase': 'write'})))), [ \
+        'div.quiz', \
+        '  div.round "Fact 2 of 5"', \
+        '  div.question "A group of owls is a ____."', \
+        '  div.note "Fill in the blank with a fib that everyone will believe"' \
+    ])
+
+    # Each fact has its own input
+    data = {'documentInputValue': {'fib2': 'choir'}}
+    view = testFibsView({'phase': 'write', 'answering': true, 'truth': false, 'mine': null})
+    testMockAll(data)
+    model = fibsRender(testPhone(view))
+    unittestDeepEqual(unittestMockEnd(), [['documentInputValue', ['fib2']]])
+    unittestDeepEqual(testOutline(model), [ \
+        'div.quiz', \
+        '  div.round "Fact 2 of 5"', \
+        '  div.question "A group of owls is a ____."', \
+        '  input.input autocomplete=off enterkeyhint=send id=fib2 maxlength=32 placeholder=Your fib value=choir @keyup', \
+        '  button.button.big @click "Fib!"' \
+    ])
+    unittestDeepEqual(testUse(model, data), [ \
+        'keyup => documentInputValue ["fib2"], move {"fib":"choir"}', \
+        'Fib! => documentInputValue ["fib2"], move {"fib":"choir"}' \
+    ])
+endfunction
+unittestRunTest('testFibsRender_write')
+
+
+function testFibsRender_wrote():
+    # The player's fib is in, or they know the truth
+    view = testFibsView({'phase': 'write', 'answering': false, 'truth': false, 'mine': null})
+    unittestDeepEqual(testText(testFind(fibsRender(testPhone(view)), 'note')), ['🤞 Good one!'])
+    objectSet(view, 'truth', true)
+    unittestDeepEqual(testText(testFind(fibsRender(testPhone(view)), 'note')), ['You know the truth! Shhh…'])
+endfunction
+unittestRunTest('testFibsRender_wrote')
+
+
+async function testFibsRender_vote():
+    options = [{'text': 'choir'}, {'text': 'parliament'}, {'text': 'hoot'}]
+    unittestDeepEqual(testOutline(testFind(fibsRender(testMain(testFibsView({'phase': 'vote', 'options': options}))), 'options')), [ \
+        'div.options', \
+        '  div.option', \
+        '    span.option-text "choir"', \
+        '  div.option', \
+        '    span.option-text "parliament"', \
+        '  div.option', \
+        '    span.option-text "hoot"' \
+    ])
+
+    # The player can't choose their own
+    view = testFibsView({'phase': 'vote', 'options': options, 'answering': true, 'truth': false, 'mine': 0})
+    model = fibsRender(testPhone(view))
+    unittestDeepEqual(testOutline(testFind(model, 'options')), [ \
+        'div.options', \
+        '  button.option disabled=disabled', \
+        '    span.option-text "choir"', \
+        '    span.note "yours"', \
+        '  button.option @click', \
+        '    span.option-text "parliament"', \
+        '  button.option @click', \
+        '    span.option-text "hoot"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'parliament => move {"option":1}', \
+        'hoot => move {"option":2}' \
+    ])
+
+    # The player voted
+    objectSet(view, 'answering', false)
+    unittestDeepEqual(testControls(fibsRender(testPhone(view))), [])
+
+    # There are too many for one column
+    options = [{'text': 'a'}, {'text': 'b'}, {'text': 'c'}, {'text': 'd'}, {'text': 'e'}]
+    model = fibsRender(testMain(testFibsView({'phase': 'vote', 'options': options})))
+    unittestEqual(testFind(model, 'many') != null, true)
+endfunction
+unittestRunTest('testFibsRender_vote')
+
+
+function testFibsRender_reveal():
+    options = [ \
+        {'text': 'choir', 'authors': [0, 2], 'voters': [1]}, \
+        {'text': 'parliament', 'authors': [], 'voters': [2]} \
+    ]
+    unittestDeepEqual(testOutline(fibsRender(testMain(testFibsView({'phase': 'reveal', 'multiple': 2, 'options': options})))), [ \
+        'div.quiz', \
+        '  div.round', \
+        '    "Fact 2 of 5"', \
+        '    span.multiple "2× points!"', \
+        '  div.question "A group of owls is a ____."', \
+        '  div.options', \
+        '    div.option', \
+        '      span.option-text "choir"', \
+        '      span.note', \
+        '        "by "', \
+        '        span.avatars', \
+        '          span.avatar style=--p: #ff4d5e "🦊"', \
+        '          span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.avatars', \
+        '        span.avatar.pop style=--p: #2f8dff "🐸"', \
+        '    div.option.right', \
+        '      span.option-text "parliament"', \
+        '      span.note "✅ The truth!"', \
+        '      span.avatars', \
+        '        span.avatar.pop style=--p: #ffc21a "🐱"' \
+    ])
+endfunction
+unittestRunTest('testFibsRender_reveal')
+
+
+#
+# Hive Mind
+#
+
+
+async function testHiveMindRender():
+    view = {'round': 1, 'rounds': 8, 'multiple': 1, 'question': 'The best pet', 'choices': ['Cat', 'Dog'], 'reveal': false}
+
+    # The main screen doesn't show what anyone picked until they all have
+    unittestDeepEqual(testOutline(hiveMindRender(testMain(objectAssign(objectCopy(view), {'picks': [[1], []]})))), [ \
+        'div.quiz', \
+        '  div.round "Question 1 of 8"', \
+        '  div.question "The best pet"', \
+        '  div.choices', \
+        '    button.choice.choice0 disabled=disabled', \
+        '      span.choice-shape "▲"', \
+        '      span.choice-text "Cat"', \
+        '    button.choice.choice1 disabled=disabled', \
+        '      span.choice-shape "◆"', \
+        '      span.choice-text "Dog"' \
+    ])
+    model = hiveMindRender(testMain(objectAssign(objectCopy(view), {'picks': [[1], [0, 2]], 'reveal': true})))
+    unittestDeepEqual(testText(testFind(model, 'choices')), [ \
+        '▲', \
+        'Cat', \
+        '🐸', \
+        '◆', \
+        'Dog', \
+        '🦊', \
+        '🐱' \
+    ])
+
+    # A phone
+    objectAssign(view, {'pick': null, 'gain': null})
+    unittestDeepEqual(testUse(hiveMindRender(testPhone(view))), [ \
+        '▲ Cat => move {"choice":0}', \
+        '◆ Dog => move {"choice":1}' \
+    ])
+    objectAssign(view, {'pick': 1, 'gain': 200, 'reveal': true, 'picks': null})
+    model = hiveMindRender(testPhone(view, {'waiting': []}))
+    unittestDeepEqual(testControls(model), [])
+    unittestDeepEqual(testText(testFind(model, 'gain')), ['+200'])
+endfunction
+unittestRunTest('testHiveMindRender')
+
+
+#
+# Impostor
+#
+
+
+# Create an Impostor view
+function testImpostorView(members):
+    view = { \
+        'round': 1, 'rounds': 3, 'category': 'Jobs', 'speaker': null, 'impostor': null, 'votes': [], 'result': null, 'word': null \
+    }
+    return objectAssign(view, members)
+endfunction
+
+
+function testImpostorRender_read():
+    unittestDeepEqual(testOutline(impostorRender(testMain(testImpostorView({'phase': 'read'})))), [ \
+        'div.quiz', \
+        '  div.round "Round 1 of 3"', \
+        '  div.question', \
+        '    "The category is "', \
+        '    span.secret-word "Jobs"' \
+    ])
+
+    # The impostor doesn't know the word
+    view = testImpostorView({'phase': 'read', 'answering': false, 'secret': true, 'choices': []})
+    unittestDeepEqual(testOutline(impostorRender(testPhone(view))), [ \
+        'div.quiz', \
+        '  div.round "Round 1 of 3"', \
+        '  div.secret.danger', \
+        '    div.note "Jobs"', \
+        '    div.secret-word "🤫 You\'re the impostor!"', \
+        '    div.note "Blend in. Figure out the word."' \
+    ])
+    view = testImpostorView({'phase': 'read', 'answering': false, 'secret': false, 'word': 'Chef', 'choices': []})
+    unittestDeepEqual(testOutline(impostorRender(testPhone(view))), [ \
+        'div.quiz', \
+        '  div.round "Round 1 of 3"', \
+        '  div.secret', \
+        '    div.note "Jobs"', \
+        '    div.secret-word "Chef"', \
+        '    div.note "Don\'t let the impostor know the word!"' \
+    ])
+endfunction
+unittestRunTest('testImpostorRender_read')
+
+
+async function testImpostorRender_clue():
+    unittestDeepEqual(testOutline(testFind(impostorRender(testMain(testImpostorView({'phase': 'clue', 'speaker': 2}))), 'speaker')), [ \
+        'div.speaker.pop', \
+        '  "🗣️ "', \
+        '  div.player style=--p: #ffc21a', \
+        '    span.avatar style=--p: #ffc21a "🐱"', \
+        '    span.player-name "Cat"' \
+    ])
+
+    # The player's turn
+    view = testImpostorView({'phase': 'clue', 'speaker': 0, 'answering': true, 'secret': false, 'word': 'Chef', 'choices': []})
+    model = impostorRender(testPhone(view))
+    unittestEqual(testFind(model, 'speaker'), null)
+    unittestDeepEqual(testUse(model), ['I said it! => move {"done":true}'])
+endfunction
+unittestRunTest('testImpostorRender_clue')
+
+
+async function testImpostorRender_vote():
+    model = impostorRender(testMain(testImpostorView({'phase': 'vote'})))
+    unittestDeepEqual(testText(testFind(model, 'huge')), ['🕵️'])
+
+    # The players can vote for anyone else that's still in the game
+    view = testImpostorView({'phase': 'vote', 'answering': true, 'secret': false, 'word': 'Chef', 'choices': []})
+    game = testPhone(view)
+    unittestDeepEqual(testUse(impostorRender(game)), [ \
+        '🐸 Bob => move {"vote":1}', \
+        '🐱 Cat => move {"vote":2}' \
+    ])
+    objectSet(arrayGet(objectGet(game, 'players'), 1), 'gone', true)
+    unittestDeepEqual(testUse(impostorRender(game)), ['🐱 Cat => move {"vote":2}'])
+
+    # The player voted
+    objectSet(view, 'answering', false)
+    model = impostorRender(testPhone(view))
+    unittestDeepEqual(testControls(model), [])
+    unittestEqual(testFind(model, 'players'), null)
+endfunction
+unittestRunTest('testImpostorRender_vote')
+
+
+async function testImpostorRender_guess():
+    votes = [{'seat': 2, 'vote': 0}, {'seat': 1, 'vote': 0}, {'seat': 0, 'vote': 1}]
+    model = impostorRender(testMain(testImpostorView({'phase': 'guess', 'impostor': 0, 'votes': votes})))
+    unittestDeepEqual(testOutline(testFind(model, 'rows')), [ \
+        'div.rows', \
+        '  div.player.loser style=--p: #ff4d5e', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.player-name "Ann"', \
+        '    span.note "🤫 impostor"', \
+        '    span.avatars', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '  div.player style=--p: #2f8dff', \
+        '    span.avatar style=--p: #2f8dff "🐸"', \
+        '    span.player-name "Bob"', \
+        '    span.avatars', \
+        '      span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+
+    # The impostor's guess
+    view = testImpostorView({'phase': 'guess', 'impostor': 0, 'votes': votes, 'answering': true, 'secret': true, 'choices': ['Chef', 'Pilot']})
+    unittestDeepEqual(testUse(impostorRender(testPhone(view))), [ \
+        'Chef => move {"guess":0}', \
+        'Pilot => move {"guess":1}' \
+    ])
+endfunction
+unittestRunTest('testImpostorRender_guess')
+
+
+function testImpostorRender_reveal():
+    # No one voted for the impostor
+    votes = [{'seat': 2, 'vote': 1}, {'seat': 1, 'vote': 2}]
+    view = testImpostorView({'phase': 'reveal', 'impostor': 0, 'votes': votes, 'result': 'escaped', 'word': 'Chef'})
+    unittestDeepEqual(testOutline(impostorRender(testMain(view))), [ \
+        'div.quiz', \
+        '  div.round "Round 1 of 3"', \
+        '  div.title "The impostor got away with it!"', \
+        '  div.question', \
+        '    "The word was "', \
+        '    span.secret-word "Chef"', \
+        '  div.rows', \
+        '    div.player.loser style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.note "🤫 impostor"', \
+        '      span.avatars', \
+        '    div.player style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.avatars', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '    div.player style=--p: #ffc21a', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.player-name "Cat"', \
+        '      span.avatars', \
+        '        span.avatar style=--p: #2f8dff "🐸"' \
+    ])
+endfunction
+unittestRunTest('testImpostorRender_reveal')
+
+
+#
+# Trivia
+#
+
+
+async function testTriviaRender():
+    view = { \
+        'round': 10, 'rounds': 10, 'multiple': 2, 'category': 'Food & Drink', 'question': 'Where is sushi from?', \
+        'choices': ['China', 'Japan'], 'right': null \
+    }
+    unittestDeepEqual(testOutline(triviaRender(testMain(objectAssign(objectCopy(view), {'picks': []})))), [ \
+        'div.quiz', \
+        '  div.round', \
+        '    "Question 10 of 10"', \
+        '    span.multiple "2× points!"', \
+        '  div.category-label "Food & Drink"', \
+        '  div.question "Where is sushi from?"', \
+        '  div.choices', \
+        '    button.choice.choice0 disabled=disabled', \
+        '      span.choice-shape "▲"', \
+        '      span.choice-text "China"', \
+        '    button.choice.choice1 disabled=disabled', \
+        '      span.choice-shape "◆"', \
+        '      span.choice-text "Japan"' \
+    ])
+    model = triviaRender(testMain(objectAssign(objectCopy(view), {'right': 1, 'picks': [[0], [1, 2]]})))
+    unittestDeepEqual(testText(testFind(model, 'choices')), [ \
+        '▲', \
+        'China', \
+        '🦊', \
+        '◆', \
+        'Japan', \
+        '🐸', \
+        '🐱' \
+    ])
+
+    # A phone
+    objectAssign(view, {'pick': null, 'gain': null})
+    unittestDeepEqual(testUse(triviaRender(testPhone(view))), [ \
+        '▲ China => move {"choice":0}', \
+        '◆ Japan => move {"choice":1}' \
+    ])
+    objectAssign(view, {'pick': 0, 'gain': 0, 'right': 1})
+    model = triviaRender(testPhone(view, {'waiting': []}))
+    unittestDeepEqual(testControls(model), [])
+    unittestDeepEqual(testText(testFind(model, 'gain')), ['No points'])
+endfunction
+unittestRunTest('testTriviaRender')

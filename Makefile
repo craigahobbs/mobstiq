@@ -28,7 +28,7 @@ PYLINT_ARGS := $(PYLINT_ARGS) --disable=missing-class-docstring --disable=missin
 
 
 help:
-	@echo "            [run|test-app]"
+	@echo "            [fun|run|test-app]"
 
 
 clean:
@@ -38,9 +38,15 @@ clean:
 .PHONY: test-app
 commit: test-app
 test-app: $(DEFAULT_VENV_BUILD)
-	$(DEFAULT_VENV_BIN)/bare -x -m src/mobstiq/static/*.bare src/mobstiq/static/test/test*.bare
+	$(DEFAULT_VENV_BIN)/bare -x -m src/mobstiq/static/*.bare src/mobstiq/static/games/*.bare src/mobstiq/static/test/test*.bare
 	$(DEFAULT_VENV_BIN)/bare -s -m src/mobstiq/static/test/runTests.bare
 	$(DEFAULT_VENV_BIN)/bare -d -m src/mobstiq/static/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
+
+
+# Bots play the games to measure how much fun they are (e.g., "make fun ARGS='-g chess'")
+.PHONY: fun
+fun: $(DEFAULT_VENV_BUILD)
+	cd src && $(call DEFAULT_VENV_BIN_EX, ../)/$(VENV_PYTHON) -m tests.fun$(if $(ARGS), $(ARGS))
 
 
 .PHONY: run

@@ -1,0 +1,21 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Hive Mind
+function hiveMindRender(game):
+    view = objectGet(game, 'view')
+    question = [ \
+        uiRound('Question', objectGet(view, 'round'), objectGet(view, 'rounds'), objectGet(view, 'multiple')), \
+        uiDiv('question', objectGet(view, 'question')) \
+    ]
+    picks = if(objectGet(view, 'reveal'), objectGet(view, 'picks'))
+    gain = objectGet(view, 'gain')
+    return uiDiv('quiz', [ \
+        question, \
+        uiChoices(game, objectGet(view, 'choices'), objectGet(view, 'pick'), null, picks), \
+        if(gain != null, uiGain(gain)) \
+    ])
+endfunction

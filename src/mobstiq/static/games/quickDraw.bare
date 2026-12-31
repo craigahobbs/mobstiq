@@ -1,0 +1,63 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Quick Draw
+function quickDrawRender(game):
+    view = objectGet(game, 'view')
+    phase = objectGet(view, 'phase')
+    word = objectGet(view, 'word')
+    wanted = objectGet(view, 'wanted')
+    isDraw = phase == 'draw'
+
+    # The players' times, or the player's
+    if phase == 'reveal':
+        if objectHas(game, 'seat'):
+            return [uiDiv('huge', quickDrawTime(objectGet(view, 'ms'))), uiGain(objectGet(view, 'gain'))]
+        endif
+        rows = []
+        for time in objectGet(view, 'times'):
+            seat = objectGet(time, 'seat')
+            gain = objectGet(time, 'gain')
+            arrayPush(rows, uiPlayer(game, seat, if(gain, '', 'dim'), [ \
+                uiSpan('note', quickDrawTime(objectGet(time, 'ms'))), \
+                if(gain, uiSpan('points', '+' + gain)) \
+            ]))
+        endfor
+        return uiDiv('rows', rows)
+    endif
+
+    poster = if(wanted != null, uiDiv('poster', ['WANTED ', uiPlayer(game, wanted)]))
+    if !objectHas(game, 'seat'):
+        return uiDiv('duel' + if(isDraw, ' fire', ''), [uiDiv('duel-word', if(word == null, '🤠', word)), poster])
+    endif
+    if objectGet(view, 'tapped'):
+        return uiDiv('duel tapped', uiDiv('duel-word', quickDrawTime(objectGet(view, 'ms'))))
+    endif
+
+    # The player's time is from when their phone said to draw
+    local = objectGet(game, 'local')
+    if isDraw && !objectHas(local, 'drawn' + objectGet(view, 'round')):
+        objectSet(local, 'drawn' + objectGet(view, 'round'), datetimeNow())
+    endif
+    onTap = if(objectHas(game, 'moveFn'), systemPartial(quickDrawOnTap, game, objectGet(local, 'drawn' + objectGet(view, 'round'))))
+    return uiButton( \
+        'duel' + if(isDraw, ' fire', ''), \
+        [uiSpan('duel-word', if(word == null, '🤠', word)), uiSpan('note', if(isDraw, 'TAP!', 'Wait for DRAW!'))], \
+        onTap, null, 'pointerdown' \
+    )
+endfunction
+
+
+async function quickDrawOnTap(game, drawn):
+    moveFn = objectGet(game, 'moveFn')
+    moveFn({'ms': if(drawn != null, mathRound(datetimeNow() - drawn))})
+endfunction
+
+
+# Get a time's text
+function quickDrawTime(ms):
+    return if(ms == null, '💨 Missed!', ms + ' ms')
+endfunction

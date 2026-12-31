@@ -19,6 +19,10 @@ from .app import Mobstiq
 # The default config file name
 CONFIG_FILENAME = 'mobstiq.json'
 
+# The server settings for a room full of phones. A phone opens several connections to load the page, and then only uses one of them,
+# so the idle ones are closed before they add up to the limit.
+SERVER_ARGS = {'channel_timeout': 10, 'cleanup_interval': 5, 'connection_limit': 200, 'threads': 32}
+
 
 def main(argv=None):
     """
@@ -85,7 +89,7 @@ def main(argv=None):
 
         # Start the backend application
         print(f'mobstiq: Serving at {url} ...')
-        waitress.serve(application_wrap, port=args.port)
+        waitress.serve(application_wrap, port=args.port, **SERVER_ARGS)
 
     # Not starting a backend service, so we must wait on the web browser start
     elif args.browser:

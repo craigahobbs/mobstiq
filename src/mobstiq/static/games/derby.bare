@@ -1,0 +1,37 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Thumb Derby
+function derbyRender(game):
+    view = objectGet(game, 'view')
+    phase = objectGet(view, 'phase')
+    gains = objectGet(view, 'gains')
+    if objectHas(game, 'seat'):
+        if phase == 'result':
+            return uiGain(arrayGet(gains, objectGet(game, 'seat')))
+        endif
+
+        # The feet are tapped even when the light is red - that's the game
+        return uiDiv('feet ' + phase + if(objectGet(view, 'turbo'), ' turbo', ''), [ \
+            uiButton('foot', '🦶', uiMove(game, {'foot': 0}), null, 'pointerdown'), \
+            uiButton('foot', '🦶', uiMove(game, {'foot': 1}), null, 'pointerdown') \
+        ])
+    endif
+
+    lanes = []
+    turbos = objectGet(view, 'turbos', [])
+    for steps, seat in objectGet(view, 'steps', []):
+        isTurbo = arrayIndexOf(turbos, seat) != -1
+        arrayPush(lanes, uiDiv('lane', uiSpan('runner', [ \
+            if(isTurbo, uiSpan('flame', '🔥')), \
+            uiAvatar(game, seat), \
+            uiSpan('player-name', uiName(game, seat)), \
+            if(gains != null && arrayGet(gains, seat), uiSpan('points', '+' + arrayGet(gains, seat))) \
+        ], '--x: ' + steps), '--p: ' + uiColor(seat)))
+    endfor
+    heat = uiRound('Heat', objectGet(view, 'heat'), objectGet(view, 'heats'), if(objectGet(view, 'heat') == objectGet(view, 'heats'), 2, 1))
+    return uiDiv('derby', [heat, uiDiv('signal ' + phase), uiDiv('lanes', lanes)])
+endfunction

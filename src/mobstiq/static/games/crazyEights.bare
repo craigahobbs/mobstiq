@@ -1,0 +1,65 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Crazy Eights
+function crazyEightsRender(game):
+    view = objectGet(game, 'view')
+    suit = objectGet(view, 'suit')
+    top = objectGet(view, 'top')
+
+    # An eight can be any suit
+    isEight = stringStartsWith(top, '8')
+    suitClass = if(suit == 'H' || suit == 'D', 'eight-suit red pop', 'eight-suit pop')
+    pile = uiDiv('pile', [ \
+        uiCard(top, 'pop'), \
+        if(isEight, uiDiv(suitClass, objectGet(uiSuits, suit))), \
+        if(objectGet(view, 'note') != null, uiDiv('note', objectGet(view, 'note'))) \
+    ])
+    if !objectHas(view, 'hand'):
+        return uiDiv('cards-main', [crazyEightsPlayers(game), pile])
+    endif
+
+    # Choosing an eight's suit?
+    eight = uiLocal(game, 'selected')
+    if eight != null:
+        suits = []
+        for eightSuit in ['S', 'H', 'D', 'C']:
+            class = 'button suit-choice' + if(eightSuit == 'H' || eightSuit == 'D', ' red', '')
+            arrayPush(suits, uiButton(class, objectGet(uiSuits, eightSuit), uiMove(game, {'card': eight, 'suit': eightSuit})))
+        endfor
+        return [pile, uiDiv('heading', 'Which suit?'), uiDiv('buttons', suits)]
+    endif
+
+    # The player's cards
+    plays = objectGet(view, 'plays')
+    cards = []
+    for card in objectGet(view, 'hand'):
+        canPlay = arrayIndexOf(plays, card) != -1
+        onClick = if(canPlay, if(stringStartsWith(card, '8'), uiSetLocal(game, 'selected', card), uiMove(game, {'card': card})))
+        arrayPush(cards, uiCard(card, if(uiIsWaiting(game) && !canPlay, 'dim', ''), onClick))
+    endfor
+    if uiIsWaiting(game):
+        drew = objectGet(view, 'drew')
+        button = uiButton('button big', if(drew, 'Pass', 'Draw a card'), uiMove(game, if(drew, {'pass': true}, {'draw': true})))
+    endif
+    return [pile, uiDiv('hand', cards), button]
+endfunction
+
+
+# The players, in the direction of play, and how many cards each has left
+function crazyEightsPlayers(game):
+    view = objectGet(game, 'view')
+    waiting = objectGet(game, 'waiting')
+    elems = []
+    for count, seat in objectGet(view, 'counts'):
+        class = if(arrayIndexOf(waiting, seat) != -1, 'waiting', if(count == 1, 'one', ''))
+        arrayPush(elems, uiPlayer(game, seat, class, uiSpan('points', '🃏 ' + count)))
+        if seat < arrayLength(objectGet(view, 'counts')) - 1:
+            arrayPush(elems, uiSpan('arrow', if(objectGet(view, 'step') == 1, '➜', '⬅')))
+        endif
+    endfor
+    return uiDiv('players', elems)
+endfunction

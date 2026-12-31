@@ -1,0 +1,600 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/battleship.bare'
+include '../games/checkers.bare'
+include '../games/chess.bare'
+include '../games/fourInARow.bare'
+include '../games/mancala.bare'
+include '../games/reversi.bare'
+include '../games/ticTacToe.bare'
+include 'testHelpers.bare'
+
+
+#
+# Battleship
+#
+
+
+# Create a Battleship view
+function testBattleshipView(placing, ready):
+    return { \
+        'placing': placing, \
+        'ready': ready, \
+        'last': if(placing, null, [1, 7]), \
+        'oceans': [ \
+            {'hits': if(placing, [], [10]), 'misses': if(placing, [], [99]), 'ships': [[10, 11, 12], [50, 60]]}, \
+            {'hits': if(placing, [], [3, 7]), 'misses': if(placing, [], [40]), 'ships': []} \
+        ] \
+    }
+endfunction
+
+
+function testBattleshipRender_main():
+    # The oceans, but not the ships that weren't hit
+    model = battleshipRender(testMain(testBattleshipView(false, false)))
+    unittestDeepEqual(testText(model), ['🦊', 'Ann', '🔥', '•', '🐸', 'Bob', '🔥', '🔥', '•'])
+    unittestEqual(objectGet(objectGet(model, 'attr'), 'class'), 'stages')
+endfunction
+unittestRunTest('testBattleshipRender_main')
+
+
+async function testBattleshipRender_placing():
+    # The player's fleet
+    model = battleshipRender(testPhone(testBattleshipView(true, false)))
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['div.cell.sea']), [ \
+        '10: div.cell.sea.ship', \
+        '11: div.cell.sea.ship', \
+        '12: div.cell.sea.ship', \
+        '50: div.cell.sea.ship', \
+        '60: div.cell.sea.ship' \
+    ])
+    unittestDeepEqual(testOutline(testFind(model, 'buttons')), [ \
+        'div.buttons', \
+        '  button.button @click "🔀 Shuffle"', \
+        '  button.button @click "⚓ Ready!"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        '🔀 Shuffle => move {"shuffle":true}', \
+        '⚓ Ready! => move {"ready":true}' \
+    ])
+
+    # Waiting for the enemy
+    model = battleshipRender(testPhone(testBattleshipView(true, true), {'waiting': [1]}))
+    unittestDeepEqual(testOutline(testFind(model, 'buttons')), [ \
+        'div.buttons', \
+        '  div.note "Waiting for the enemy…"' \
+    ])
+    unittestDeepEqual(testControls(model), [])
+endfunction
+unittestRunTest('testBattleshipRender_placing')
+
+
+async function testBattleshipRender_phone():
+    # The enemy's ocean is first - the cells that haven't been shot at are the targets
+    model = battleshipRender(testPhone(testBattleshipView(false, false)))
+    unittestDeepEqual(testText(model), ['🐸', 'Bob', '🔥', '🔥', '•', '🦊', 'Ann', '🔥', '•'])
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['button.cell.sea @click']), [ \
+        '3: div.cell.sea.hit "🔥"', \
+        '7: div.cell.sea.hit.last "🔥"', \
+        '40: div.cell.sea.miss "•"' \
+    ])
+    unittestDeepEqual(testCells(testFind(testFind(model, 'fleet'), 'board'), ['div.cell.sea']), [ \
+        '10: div.cell.sea.ship.hit "🔥"', \
+        '11: div.cell.sea.ship', \
+        '12: div.cell.sea.ship', \
+        '50: div.cell.sea.ship', \
+        '60: div.cell.sea.ship', \
+        '99: div.cell.sea.miss "•"' \
+    ])
+    uses = testUse(model)
+    unittestEqual(arrayLength(uses), 97)
+    unittestEqual(arrayGet(uses, 0), 'click => move {"cell":0}')
+    unittestEqual(arrayGet(uses, 3), 'click => move {"cell":4}')
+    unittestEqual(arrayGet(uses, 96), 'click => move {"cell":99}')
+
+    # It's not the player's turn
+    unittestDeepEqual(testControls(battleshipRender(testPhone(testBattleshipView(false, false), {'waiting': [1]}))), [])
+endfunction
+unittestRunTest('testBattleshipRender_phone')
+
+
+#
+# Checkers
+#
+
+
+# Create a Checkers view - the first player can move the pieces at 40 and 42
+function testCheckersView(jumper):
+    return { \
+        'cells': testSparse(64, {'1': 1, '8': 3, '40': 0, '42': 2}), \
+        'jumper': jumper, \
+        'last': [1, 10], \
+        'moves': {'40': [33], '42': [33, 35]} \
+    }
+endfunction
+
+
+async function testCheckersRender():
+    plain = ['div.cell.light', 'div.cell.dark']
+
+    # Select a piece, or another one
+    board = checkersRender(testPhone(testCheckersView(null)))
+    unittestDeepEqual(testCells(board, plain), [ \
+        '1: div.cell.dark.last span.disc style=--p: #2f8dff', \
+        '8: div.cell.dark span.disc style=--p: #2f8dff "♛"', \
+        '10: div.cell.dark.last', \
+        '40: button.cell.dark @click span.disc.can style=--p: #ff4d5e', \
+        '42: button.cell.dark @click span.disc.can style=--p: #ff4d5e "♛"' \
+    ])
+    unittestDeepEqual(testUse(board), [ \
+        'click => local selected 40', \
+        '♛ => local selected 42' \
+    ])
+    board = checkersRender(testPhone(testCheckersView(null), {'local': {'selected': 42}}))
+    unittestDeepEqual(testCells(board, plain), [ \
+        '1: div.cell.dark.last span.disc style=--p: #2f8dff', \
+        '8: div.cell.dark span.disc style=--p: #2f8dff "♛"', \
+        '10: div.cell.dark.last', \
+        '33: button.cell.dark @click span.hint style=--p: #ff4d5e', \
+        '35: button.cell.dark @click span.hint style=--p: #ff4d5e', \
+        '40: button.cell.dark @click span.disc.can style=--p: #ff4d5e', \
+        '42: button.cell.dark @click span.disc.can.selected style=--p: #ff4d5e "♛"' \
+    ])
+    unittestDeepEqual(testUse(board), [ \
+        'click => move {"from":42,"to":33}', \
+        'click => move {"from":42,"to":35}', \
+        'click => local selected 40', \
+        '♛ => local selected 42' \
+    ])
+endfunction
+unittestRunTest('testCheckersRender')
+
+
+async function testCheckersRender_jumper():
+    # The piece that's jumping is selected
+    unittestDeepEqual(testUse(checkersRender(testPhone(testCheckersView(42)))), [ \
+        'click => move {"from":42,"to":33}', \
+        'click => move {"from":42,"to":35}', \
+        'click => local selected 40', \
+        '♛ => local selected 42' \
+    ])
+endfunction
+unittestRunTest('testCheckersRender_jumper')
+
+
+async function testCheckersRender_flipped():
+    # The second player's pieces are at the bottom of their phone
+    view = {'cells': testSparse(64, {'1': 1, '8': 3, '40': 0}), 'jumper': null, 'last': [], 'moves': {'1': [10]}}
+    board = checkersRender(testPhone(view, {'seat': 1, 'waiting': [1], 'local': {'selected': 1}}))
+    unittestDeepEqual(testCells(board, ['div.cell.light', 'div.cell.dark']), [ \
+        '23: div.cell.dark span.disc style=--p: #ff4d5e', \
+        '53: button.cell.dark @click span.hint style=--p: #2f8dff', \
+        '55: div.cell.dark span.disc style=--p: #2f8dff "♛"', \
+        '62: button.cell.dark @click span.disc.can.selected style=--p: #2f8dff' \
+    ])
+    unittestDeepEqual(testUse(board), [ \
+        'click => move {"from":1,"to":10}', \
+        'click => local selected 1' \
+    ])
+endfunction
+unittestRunTest('testCheckersRender_flipped')
+
+
+#
+# Chess
+#
+
+
+# Create a Chess view
+function testChessView(members):
+    view = { \
+        'board': 'rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR', \
+        'check': null, \
+        'draw': null, \
+        'last': [], \
+        'moves': {}, \
+        'taken': '' \
+    }
+    return objectAssign(view, members)
+endfunction
+
+
+function testChessRender_main():
+    # The pieces that were taken are beside the board
+    view = testChessView({'board': stringRepeat('.', 60) + 'K..k', 'check': 63, 'last': [59, 60], 'taken': 'pPnQq'})
+    model = chessRender(testMain(view))
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['div.cell.light', 'div.cell.dark']), [ \
+        '59: div.cell.light.last', \
+        '60: div.cell.dark.last span.piece.white "♚\ufe0e"', \
+        '63: div.cell.light.check span.piece.black "♚\ufe0e"' \
+    ])
+    objectSet(testFind(model, 'board'), 'elem', null)
+    unittestDeepEqual(testOutline(model), [ \
+        'div.chess-main', \
+        '  div.taken.black "♟\ufe0e♞\ufe0e♛\ufe0e"', \
+        '  div.stage', \
+        '    div.board.chess style=--columns: 8; --rows: 8', \
+        '  div.taken.white "♟\ufe0e♛\ufe0e"' \
+    ])
+endfunction
+unittestRunTest('testChessRender_main')
+
+
+async function testChessRender_phone():
+    plain = ['div.cell.light', 'div.cell.dark']
+    board = '....k...' + stringRepeat('.', 40) + '...Pp...' + '....K...'
+    view = testChessView({'board': board, 'moves': {'51': [43, 35], '60': [52]}, 'taken': 'rN'})
+    model = chessRender(testPhone(view))
+    unittestDeepEqual(testCells(testFind(model, 'board'), plain), [ \
+        '4: div.cell.light span.piece.black "♚\ufe0e"', \
+        '51: button.cell.dark @click span.piece.white "♟\ufe0e"', \
+        '52: div.cell.light span.piece.black "♟\ufe0e"', \
+        '60: button.cell.dark @click span.piece.white "♚\ufe0e"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        '♟\ufe0e => local selected 51', \
+        '♚\ufe0e => local selected 60', \
+        'Offer a draw => move {"draw":true}' \
+    ])
+    unittestDeepEqual(testText(arrayGet(model, 0)), ['♜\ufe0e'])
+    unittestDeepEqual(testOutline([arrayGet(model, 2), arrayGet(model, 3)]), [ \
+        'div.taken.white "♞\ufe0e"', \
+        'button.button.small @click "Offer a draw"' \
+    ])
+
+    # A piece is selected - a piece that can be captured is a target, too
+    model = chessRender(testPhone(view, {'local': {'selected': 60}}))
+    unittestDeepEqual(testCells(testFind(model, 'board'), plain), [ \
+        '4: div.cell.light span.piece.black "♚\ufe0e"', \
+        '51: button.cell.dark @click span.piece.white "♟\ufe0e"', \
+        '52: button.cell.light.capture @click span.piece.black "♟\ufe0e"', \
+        '60: button.cell.dark.selected @click span.piece.white "♚\ufe0e"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        '♟\ufe0e => local selected 51', \
+        '♟\ufe0e => move {"from":60,"to":52}', \
+        '♚\ufe0e => local selected 60', \
+        'Offer a draw => move {"draw":true}' \
+    ])
+endfunction
+unittestRunTest('testChessRender_phone')
+
+
+async function testChessRender_flipped():
+    # Black's pieces are at the bottom of their phone
+    view = testChessView({'board': '.k......p' + stringRepeat('.', 55), 'moves': {'8': [16, 24]}, 'last': [17, 1], 'taken': 'Pn'})
+    model = chessRender(testPhone(view, {'seat': 1, 'waiting': [1], 'local': {'selected': 8}}))
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['div.cell.light', 'div.cell.dark']), [ \
+        '39: button.cell.dark.target @click', \
+        '46: div.cell.dark.last', \
+        '47: button.cell.light.target @click', \
+        '55: button.cell.dark.selected @click span.piece.black "♟\ufe0e"', \
+        '62: div.cell.dark.last span.piece.black "♚\ufe0e"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'click => move {"from":8,"to":24}', \
+        'click => move {"from":8,"to":16}', \
+        '♟\ufe0e => local selected 8', \
+        'Offer a draw => move {"draw":true}' \
+    ])
+    unittestDeepEqual(testOutline([arrayGet(model, 0), arrayGet(model, 2)]), [ \
+        'div.taken.white "♟\ufe0e"', \
+        'div.taken.black "♞\ufe0e"' \
+    ])
+endfunction
+unittestRunTest('testChessRender_flipped')
+
+
+async function testChessRender_promote():
+    # Choose where the pawn goes
+    view = testChessView({'board': '...n....' + '....P...' + stringRepeat('.', 48), 'moves': {'12': [3, 4]}})
+    unittestDeepEqual(testUse(chessRender(testPhone(view, {'local': {'selected': 12}}))), [ \
+        '♞\ufe0e => local selected {"from":12,"to":3}', \
+        'click => local selected {"from":12,"to":4}', \
+        '♟\ufe0e => local selected 12', \
+        'Offer a draw => move {"draw":true}' \
+    ])
+
+    # Choose what it becomes
+    model = chessRender(testPhone(view, {'local': {'selected': {'from': 12, 'to': 4}}}))
+    unittestDeepEqual(testOutline(testFind(model, 'buttons')), [ \
+        'div.buttons', \
+        '  button.button.promote @click "♛\ufe0e"', \
+        '  button.button.promote @click "♜\ufe0e"', \
+        '  button.button.promote @click "♝\ufe0e"', \
+        '  button.button.promote @click "♞\ufe0e"' \
+    ])
+    unittestDeepEqual(testUse(testFind(model, 'buttons')), [ \
+        '♛\ufe0e => move {"from":12,"promote":"q","to":4}', \
+        '♜\ufe0e => move {"from":12,"promote":"r","to":4}', \
+        '♝\ufe0e => move {"from":12,"promote":"b","to":4}', \
+        '♞\ufe0e => move {"from":12,"promote":"n","to":4}' \
+    ])
+endfunction
+unittestRunTest('testChessRender_promote')
+
+
+async function testChessRender_draw():
+    # The player offered
+    model = chessRender(testPhone(testChessView({'draw': 0})))
+    unittestDeepEqual(testOutline(arrayGet(model, 3)), ['button.button.small disabled=disabled "You offered a draw"'])
+
+    # The other player offered
+    model = chessRender(testPhone(testChessView({'draw': 1})))
+    unittestDeepEqual(testOutline(arrayGet(model, 3)), ['button.button.small @click "Accept the draw"'])
+    unittestDeepEqual(testUse(model), ['Accept the draw => move {"draw":true}'])
+
+    # The game's over
+    unittestEqual(arrayGet(chessRender(testMain(testChessView({}), {'seat': 0})), 3), null)
+endfunction
+unittestRunTest('testChessRender_draw')
+
+
+#
+# Four in a Row
+#
+
+
+async function testFourInARowRender():
+    # The first column is full
+    cells = testSparse(42, {'0': 1, '7': 0, '14': 1, '21': 0, '28': 1, '35': 0, '36': 0, '37': 0, '38': 0})
+    board = fourInARowRender(testPhone({'cells': cells, 'last': 38, 'line': []}))
+    unittestDeepEqual(testOutline(arrayGet(objectGet(board, 'elem'), 1)), [ \
+        'button.cell.hole @click', \
+        '  span.disc.empty style=--row: 0' \
+    ])
+    unittestDeepEqual(testOutline(arrayGet(objectGet(board, 'elem'), 38)), [ \
+        'button.cell.hole @click', \
+        '  span.disc.drop style=--row: 5; --p: #ff4d5e' \
+    ])
+    uses = testUse(board)
+    unittestEqual(arrayLength(uses), 36)
+    unittestEqual(arrayGet(uses, 0), 'click => move {"column":1}')
+    unittestEqual(arrayGet(uses, 35), 'click => move {"column":6}')
+
+    # The game's over
+    board = fourInARowRender(testMain({'cells': cells, 'last': 38, 'line': [35, 36, 37, 38]}))
+    unittestDeepEqual(testOutline(arraySlice(objectGet(board, 'elem'), 34)), [ \
+        'div.cell.hole', \
+        '  span.disc.empty style=--row: 4', \
+        'div.cell.hole', \
+        '  span.disc.flash style=--row: 5; --p: #ff4d5e', \
+        'div.cell.hole', \
+        '  span.disc.flash style=--row: 5; --p: #ff4d5e', \
+        'div.cell.hole', \
+        '  span.disc.flash style=--row: 5; --p: #ff4d5e', \
+        'div.cell.hole', \
+        '  span.disc.drop.flash style=--row: 5; --p: #ff4d5e', \
+        'div.cell.hole', \
+        '  span.disc.empty style=--row: 5', \
+        'div.cell.hole', \
+        '  span.disc.empty style=--row: 5', \
+        'div.cell.hole', \
+        '  span.disc.empty style=--row: 5' \
+    ])
+endfunction
+unittestRunTest('testFourInARowRender')
+
+
+#
+# Mancala
+#
+
+
+function testMancalaRender_main():
+    # The pits' seeds, and the stores
+    view = {'pits': [0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0], 'last': 6}
+    unittestDeepEqual(testOutline(mancalaRender(testMain(view))), [ \
+        'div.mancala', \
+        '  div.store style=--p: #2f8dff', \
+        '    svg.seeds viewBox=0 0 100 100', \
+        '    span.count "0"', \
+        '  div.pits', \
+        '    div.pit style=--p: #2f8dff', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '        circle cx=50 cy=50 r=8 fill=#ff8a3d', \
+        '        circle cx=43 cy=56 r=8 fill=#2fd673', \
+        '      span.count "2"', \
+        '    div.pit style=--p: #2f8dff', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #2f8dff', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #2f8dff', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #2f8dff', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #2f8dff', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #ff4d5e', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #ff4d5e', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #ff4d5e', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '        circle cx=50 cy=50 r=8 fill=#ffc21a', \
+        '        circle cx=43 cy=56 r=8 fill=#ff4d5e', \
+        '        circle cx=51 cy=37 r=8 fill=#ff8a3d', \
+        '      span.count "3"', \
+        '    div.pit style=--p: #ff4d5e', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #ff4d5e', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '    div.pit style=--p: #ff4d5e', \
+        '      svg.seeds viewBox=0 0 100 100', \
+        '      span.count "0"', \
+        '  div.store.last style=--p: #ff4d5e', \
+        '    svg.seeds viewBox=0 0 100 100', \
+        '      circle cx=50 cy=50 r=8 fill=#17d4d4', \
+        '    span.count "1"' \
+    ])
+endfunction
+unittestRunTest('testMancalaRender_main')
+
+
+async function testMancalaRender_phone():
+    # The players' own pits are the bottom ones - an empty pit can't be picked
+    view = {'pits': [0, 1, 2, 3, 4, 5, 0, 5, 4, 3, 2, 1, 0, 0], 'last': null}
+    model = mancalaRender(testPhone(view))
+    unittestDeepEqual(testText(model), ['0', '0', '1', '2', '3', '4', '5', '0', '1', '2', '3', '4', '5', '0'])
+    unittestDeepEqual(testUse(model), [ \
+        '1 => move {"pit":1}', \
+        '2 => move {"pit":2}', \
+        '3 => move {"pit":3}', \
+        '4 => move {"pit":4}', \
+        '5 => move {"pit":5}' \
+    ])
+    model = mancalaRender(testPhone(view, {'seat': 1, 'waiting': [1]}))
+    unittestDeepEqual(testText(model), ['0', '5', '4', '3', '2', '1', '0', '5', '4', '3', '2', '1', '0', '0'])
+    unittestDeepEqual(testUse(model), [ \
+        '5 => move {"pit":0}', \
+        '4 => move {"pit":1}', \
+        '3 => move {"pit":2}', \
+        '2 => move {"pit":3}', \
+        '1 => move {"pit":4}' \
+    ])
+endfunction
+unittestRunTest('testMancalaRender_phone')
+
+
+#
+# Reversi
+#
+
+
+async function testReversiRender():
+    view = {'cells': testSparse(64, {'26': 1, '27': 1, '28': 0, '35': 0}), 'last': 26, 'flipped': [27], 'moves': [19, 25]}
+    board = reversiRender(testPhone(view, {'seat': 0, 'waiting': [0]}))
+    unittestDeepEqual(testCells(board, ['div.cell.felt']), [ \
+        '19: button.cell.felt @click span.hint style=--p: #ff4d5e', \
+        '25: button.cell.felt @click span.hint style=--p: #ff4d5e', \
+        '26: div.cell.felt span.disc.last.pop style=--p: #2f8dff', \
+        '27: div.cell.felt span.disc.flip style=--p: #2f8dff', \
+        '28: div.cell.felt span.disc style=--p: #ff4d5e', \
+        '35: div.cell.felt span.disc style=--p: #ff4d5e' \
+    ])
+    unittestDeepEqual(testUse(board), [ \
+        'click => move {"cell":19}', \
+        'click => move {"cell":25}' \
+    ])
+
+    # The main screen has the hints, too
+    unittestDeepEqual(testCells(reversiRender(testMain(view, {'waiting': [1]})), ['div.cell.felt']), [ \
+        '19: div.cell.felt span.hint style=--p: #2f8dff', \
+        '25: div.cell.felt span.hint style=--p: #2f8dff', \
+        '26: div.cell.felt span.disc.last.pop style=--p: #2f8dff', \
+        '27: div.cell.felt span.disc.flip style=--p: #2f8dff', \
+        '28: div.cell.felt span.disc style=--p: #ff4d5e', \
+        '35: div.cell.felt span.disc style=--p: #ff4d5e' \
+    ])
+endfunction
+unittestRunTest('testReversiRender')
+
+
+#
+# Tic Tac Toe
+#
+
+
+async function testTicTacToeRender():
+    board = ticTacToeRender(testPhone({'cells': [0, 1, null, null, 0, null, 1, null, null], 'line': []}))
+    unittestDeepEqual(testOutline(board), [ \
+        'div.board.ticTacToe style=--columns: 3; --rows: 3', \
+        '  div.cell.mark style=--p: #ff4d5e "✕"', \
+        '  div.cell.mark style=--p: #2f8dff "◯"', \
+        '  button.cell.mark @click', \
+        '  button.cell.mark @click', \
+        '  div.cell.mark style=--p: #ff4d5e "✕"', \
+        '  button.cell.mark @click', \
+        '  div.cell.mark style=--p: #2f8dff "◯"', \
+        '  button.cell.mark @click', \
+        '  button.cell.mark @click' \
+    ])
+    unittestDeepEqual(testUse(board), [ \
+        'click => move {"cell":2}', \
+        'click => move {"cell":3}', \
+        'click => move {"cell":5}', \
+        'click => move {"cell":7}', \
+        'click => move {"cell":8}' \
+    ])
+
+    # The end of a round
+    board = ticTacToeRender(testPhone({'cells': [0, 1, 1, null, 0, null, null, null, 0], 'line': [0, 4, 8]}, {'waiting': []}))
+    unittestDeepEqual(testOutline(board), [ \
+        'div.board.ticTacToe style=--columns: 3; --rows: 3', \
+        '  div.cell.mark.flash style=--p: #ff4d5e "✕"', \
+        '  div.cell.mark style=--p: #2f8dff "◯"', \
+        '  div.cell.mark style=--p: #2f8dff "◯"', \
+        '  div.cell.mark', \
+        '  div.cell.mark.flash style=--p: #ff4d5e "✕"', \
+        '  div.cell.mark', \
+        '  div.cell.mark', \
+        '  div.cell.mark', \
+        '  div.cell.mark.flash style=--p: #ff4d5e "✕"' \
+    ])
+endfunction
+unittestRunTest('testTicTacToeRender')
+
+
+#
+# Hints
+#
+
+
+# Get the positions of the elements, in an element model's first element with a class, that a hint says to use
+function testAdvice(model, class):
+    positions = []
+    for elem, ixElem in objectGet(testFind(model, class), 'elem'):
+        if testFind(elem, 'advice') != null:
+            arrayPush(positions, ixElem)
+        endif
+    endfor
+    return positions
+endfunction
+
+
+function testAdvice_classics():
+    # What makes the move that the hint says to glows
+    model = battleshipRender(testPhone(testBattleshipView(true, false), {'hint': {'ready': true}}))
+    unittestDeepEqual(testText(testFind(model, 'advice')), ['⚓ Ready!'])
+    model = battleshipRender(testPhone(testBattleshipView(false, false), {'hint': {'cell': 42}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [42])
+    unittestDeepEqual(testAdvice(testFind(model, 'fleet'), 'board'), [])
+    model = checkersRender(testPhone(testCheckersView(null), {'hint': {'from': 42, 'to': 35}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [35, 42])
+    model = chessRender(testPhone(testChessView({'moves': {'52': [44, 36]}}), {'hint': {'from': 52, 'to': 36}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [36, 52])
+    model = chessRender(testPhone(testChessView({'draw': 1}), {'hint': {'draw': true}}))
+    unittestDeepEqual(testText(testFind(model, 'advice')), ['Accept the draw'])
+    promote = {'selected': {'from': 8, 'to': 0}}
+    model = chessRender(testPhone(testChessView({}), {'local': promote, 'hint': {'from': 8, 'to': 0, 'promote': 'q'}}))
+    unittestDeepEqual(testAdvice(model, 'buttons'), [0])
+    model = fourInARowRender(testPhone({'cells': testSparse(42, {}), 'last': null, 'line': []}, {'hint': {'column': 3}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [3, 10, 17, 24, 31, 38])
+    model = reversiRender(testPhone({'cells': testSparse(64, {}), 'last': null, 'flipped': [], 'moves': [19]}, {'hint': {'cell': 19}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [19])
+    model = ticTacToeRender(testPhone({'cells': testSparse(9, {}), 'line': []}, {'hint': {'cell': 4}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [4])
+
+    # The second player's pits are the last ones
+    view = {'pits': [0, 1, 2, 3, 4, 5, 0, 5, 4, 3, 2, 1, 0, 0], 'last': null}
+    model = mancalaRender(testPhone(view, {'seat': 1, 'waiting': [1], 'hint': {'pit': 2}}))
+    unittestDeepEqual(testText(testFind(model, 'advice')), ['3'])
+
+    # A flipped board's hint is where the piece is
+    view = {'cells': testSparse(64, {'1': 1}), 'jumper': null, 'last': [], 'moves': {'1': [10]}}
+    model = checkersRender(testPhone(view, {'seat': 1, 'waiting': [1], 'hint': {'from': 1, 'to': 10}}))
+    unittestDeepEqual(testAdvice(model, 'board'), [53, 62])
+endfunction
+unittestRunTest('testAdvice_classics')

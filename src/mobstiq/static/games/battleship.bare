@@ -1,0 +1,54 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Battleship
+function battleshipRender(game):
+    view = objectGet(game, 'view')
+    seat = objectGet(game, 'seat')
+    if seat == null:
+        return uiStages([battleshipOcean(game, 0), battleshipOcean(game, 1)])
+    endif
+
+    # Hiding the fleet?
+    if objectGet(view, 'placing'):
+        isReady = objectGet(view, 'ready')
+        return [ \
+            battleshipOcean(game, seat), \
+            uiDiv('buttons', if(isReady, uiDiv('note', 'Waiting for the enemy…'), [ \
+                uiButton('button', '🔀 Shuffle', uiMove(game, {'shuffle': true})), \
+                uiButton('button' + uiAdvice(game, 'ready', true), '⚓ Ready!', uiMove(game, {'ready': true})) \
+            ])) \
+        ]
+    endif
+
+    return [battleshipOcean(game, 1 - seat), uiDiv('fleet', battleshipOcean(game, seat))]
+endfunction
+
+
+# A player's ocean - the other player fires at it
+function battleshipOcean(game, seat):
+    view = objectGet(game, 'view')
+    ocean = arrayGet(objectGet(view, 'oceans'), seat)
+    hits = objectGet(ocean, 'hits')
+    misses = objectGet(ocean, 'misses')
+    last = objectGet(view, 'last')
+    lastCell = if(last != null && arrayGet(last, 0) == seat, arrayGet(last, 1))
+    isTarget = objectHas(game, 'seat') && seat != objectGet(game, 'seat') && uiIsWaiting(game)
+    ships = arrayFlat(objectGet(ocean, 'ships'))
+
+    cells = []
+    while arrayLength(cells) < 100:
+        cell = arrayLength(cells)
+        isHit = arrayIndexOf(hits, cell) != -1
+        isMiss = !isHit && arrayIndexOf(misses, cell) != -1
+        isShip = arrayIndexOf(ships, cell) != -1
+        class = 'sea' + if(isShip, ' ship', '') + if(isHit, ' hit', '') + if(isMiss, ' miss', '') + if(cell == lastCell, ' last', '') + \
+            if(isTarget, uiAdvice(game, 'cell', cell), '')
+        onClick = if(isTarget && !isHit && !isMiss, uiMove(game, {'cell': cell}))
+        arrayPush(cells, uiCell(class, if(isHit, '🔥', if(isMiss, '•')), onClick))
+    endwhile
+    return [uiDiv('ocean-name', uiPlayer(game, seat)), uiBoard('battleship', 10, cells)]
+endfunction

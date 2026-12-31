@@ -1,0 +1,94 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Liar's Dice
+function liarsDiceRender(game):
+    view = objectGet(game, 'view')
+    bid = objectGet(view, 'bid')
+    call = objectGet(view, 'call')
+    seat = objectGet(game, 'seat')
+
+    # The last bid, and how it ended
+    if bid == null:
+        bidElem = uiDiv('bid', uiDiv('note', objectGet(view, 'total') + ' dice are on the table. Ones are wild!'))
+    else:
+        bidElem = uiDiv('bid pop', [ \
+            uiPlayer(game, objectGet(view, 'bidder'), '', uiSpan('note', 'says')), \
+            uiDiv('bid-dice', [arrayGet(bid, 0) + ' ×', uiDie(arrayGet(bid, 1))]), \
+            if(call != null, liarsDiceCall(game, call)) \
+        ])
+    endif
+
+    # Everyone's dice, on the main screen or when they're shown
+    if seat == null || call != null:
+        rows = []
+        for dice, diceSeat in objectGet(view, 'dice'):
+            if dice:
+                arrayPush(rows, uiPlayer(game, diceSeat, '', liarsDiceDice(dice, bid, call)))
+            endif
+        endfor
+        return uiDiv('liars-main', [bidElem, uiDiv('rows', rows)])
+    endif
+
+    dice = liarsDiceDice(arrayGet(objectGet(view, 'dice'), seat))
+    return [bidElem, uiDiv('heading', 'Your dice'), dice, if(uiIsWaiting(game), liarsDiceBid(game))]
+endfunction
+
+
+# Some dice - when they're shown, the ones that count are bright
+function liarsDiceDice(dice, bid, call):
+    elems = []
+    for die in dice:
+        isCounted = call == null || die == 1 || die == arrayGet(bid, 1)
+        arrayPush(elems, uiDie(die, if(isCounted, '', 'dim')))
+    endfor
+    return uiSpan('dice', elems)
+endfunction
+
+
+# How a call ended
+function liarsDiceCall(game, call):
+    return uiDiv('call', [ \
+        uiDiv('note', uiName(game, objectGet(call, 'caller')) + ' called it! There ' + if(objectGet(call, 'found') == 1, 'is ', 'are ') + objectGet(call, 'found') + '.'), \
+        uiPlayer(game, objectGet(call, 'loser'), 'loser', uiSpan('note', 'loses a die')) \
+    ])
+endfunction
+
+
+# The buttons to make a bid - it starts as the lowest one that's higher than the last
+function liarsDiceBid(game):
+    view = objectGet(game, 'view')
+    bid = objectGet(view, 'bid')
+    total = objectGet(view, 'total')
+    lowCount = if(bid == null, 1, arrayGet(bid, 0))
+    lowFace = if(bid == null, 1, arrayGet(bid, 1) + 1)
+    if lowFace > 6:
+        lowCount = lowCount + 1
+        lowFace = 1
+    endif
+
+    # What's chosen may be too low by now
+    selected = uiLocal(game, 'selected', [lowCount, lowFace])
+    count = arrayGet(selected, 0)
+    face = arrayGet(selected, 1)
+    isHigher = count > lowCount || (count == lowCount && face >= lowFace)
+    faces = []
+    for other in [1, 2, 3, 4, 5, 6]:
+        arrayPush(faces, uiDie(other, if(other == face, 'picked', ''), uiSetLocal(game, 'selected', [count, other])))
+    endfor
+    return uiDiv('bidding', [ \
+        uiDiv('counter', [ \
+            uiButton('button', '−', if(count > lowCount, uiSetLocal(game, 'selected', [count - 1, face]))), \
+            uiSpan('counter-value', count + ' ×'), \
+            uiButton('button', '+', if(count < total, uiSetLocal(game, 'selected', [count + 1, face]))) \
+        ]), \
+        uiDiv('dice', faces), \
+        uiDiv('buttons', [ \
+            uiButton('button', 'Bid ' + count, if(isHigher && count <= total, uiMove(game, {'count': count, 'face': face}))), \
+            uiButton('button danger', 'Liar!', if(bid != null, uiMove(game, {'liar': true}))) \
+        ]) \
+    ])
+endfunction

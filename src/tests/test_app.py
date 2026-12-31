@@ -6,2106 +6,549 @@ import os
 import socket
 import unittest
 import unittest.mock
-import uuid
 
-from mobstiq.app import Mobstiq
+from schema_markdown import validate_type
+
+from mobstiq.app import MOBSTIQ_TYPES, Mobstiq
+from mobstiq.computers import THINK_SECONDS
+from mobstiq.games import GAMES
+from mobstiq.party import AWAY_SECONDS, HERE_SECONDS
 
 from .util import create_test_files
 
 
+# The names of the back-end's requests
+REQUEST_NAMES = [
+    'gameAddComputer',
+    'gameAddPlayer',
+    'gameAgain',
+    'gameHint',
+    'gameMove',
+    'gameRemovePlayer',
+    'gameSetup',
+    'gameStart',
+    'gameState',
+    'gameStop',
+    'games/battleship.bare',
+    'games/bingo.bare',
+    'games/checkers.bare',
+    'games/chess.bare',
+    'games/crazyEights.bare',
+    'games/derby.bare',
+    'games/doodle.bare',
+    'games/dots.bare',
+    'games/echo.bare',
+    'games/fibs.bare',
+    'games/fourInARow.bare',
+    'games/hiveMind.bare',
+    'games/hotPotato.bare',
+    'games/impostor.bare',
+    'games/liarsDice.bare',
+    'games/mancala.bare',
+    'games/memory.bare',
+    'games/mines.bare',
+    'games/quickDraw.bare',
+    'games/reversi.bare',
+    'games/snakes.bare',
+    'games/ticTacToe.bare',
+    'games/trivia.bare',
+    'games/twenty48.bare',
+    'games/wordRace.bare',
+    'games/yacht.bare',
+    'getGameList',
+    'getServiceURL',
+    'index.html',
+    'mobstiq.bare',
+    'mobstiq.css',
+    'mobstiq.js',
+    'play',
+    'playerRegister',
+    'playerUpdate',
+    'ui.bare'
+]
+
+
 class TestApp(unittest.TestCase):
 
+    def assert_request_names(self, app):
+        self.assertListEqual(
+            sorted(request.name for request in app.requests.values() if request.doc_group.startswith('mobstiq ')), REQUEST_NAMES
+        )
+
+
     def test_init(self):
-        test_files = [
-            (('mobstiq.json',), json.dumps({'players': {}}))
-        ]
-        with create_test_files(test_files) as temp_dir:
+        players = {'id-1': {'id': 'id-1', 'name': 'Ann', 'avatar': '🦊', 'wins': 3}}
+        with create_test_files([('mobstiq.json', json.dumps({'players': players}))]) as temp_dir:
             config_path = os.path.join(temp_dir, 'mobstiq.json')
             app = Mobstiq(config_path)
-            self.assertEqual(app.config.config_path, config_path)
-            with app.config() as config:
-                self.assertDictEqual(config, {'players': {}})
-            self.assertListEqual(
-                sorted(request.name for request in app.requests.values() if request.doc_group.startswith('mobstiq ')),
-                [
-                    'gameAddPlayer',
-                    'gameInclude',
-                    'gameRemovePlayer',
-                    'gameSetup',
-                    'gameStart',
-                    'gameState',
-                    'gameStop',
-                    'gameUpdate',
-                    'games/checkers.bare',
-                    'games/ticTacToe.bare',
-                    'getGameList',
-                    'getServiceURL',
-                    'index.html',
-                    'mobstiq.bare',
-                    'playerRegister',
-                    'playerValidate'
-                ]
-            )
+            self.assertEqual(app.party.config_path, config_path)
+            with app.party() as party:
+                self.assertDictEqual(party.players, players)
+            self.assert_request_names(app)
 
 
     def test_init_missing_config(self):
         with unittest.mock.patch('os.path.isfile', return_value=False) as mock_isfile:
             app = Mobstiq('mobstiq.json')
             mock_isfile.assert_called_once_with('mobstiq.json')
-            self.assertEqual(app.config.config_path, 'mobstiq.json')
-            with app.config() as config:
-                self.assertDictEqual(config, {'players': {}})
-            self.assertListEqual(
-                sorted(request.name for request in app.requests.values() if request.doc_group.startswith('mobstiq ')),
-                [
-                    'gameAddPlayer',
-                    'gameInclude',
-                    'gameRemovePlayer',
-                    'gameSetup',
-                    'gameStart',
-                    'gameState',
-                    'gameStop',
-                    'gameUpdate',
-                    'games/checkers.bare',
-                    'games/ticTacToe.bare',
-                    'getGameList',
-                    'getServiceURL',
-                    'index.html',
-                    'mobstiq.bare',
-                    'playerRegister',
-                    'playerValidate'
-                ]
-            )
+            self.assertEqual(app.party.config_path, 'mobstiq.json')
+            with app.party() as party:
+                self.assertDictEqual(party.players, {})
+            self.assert_request_names(app)
+
+
+    def test_init_old_config(self):
+        # The configuration file is from when it had the game, and players had no avatar or wins
+        config = {'players': {'id-1': {'id': 'id-1', 'name': 'Ann'}}, 'game': {'name': 'Tic Tac Toe', 'players': ['id-1']}}
+        with create_test_files([(('mobstiq.json',), json.dumps(config))]) as temp_dir:
+            app = Mobstiq(os.path.join(temp_dir, 'mobstiq.json'))
+            with app.party() as party:
+                self.assertDictEqual(party.players, {'id-1': {'id': 'id-1', 'name': 'Ann', 'avatar': '🙂', 'wins': 0}})
+                self.assertIsNone(party.game_class)
+
+
+    def test_statics(self):
+        app = Mobstiq('missing.json')
+        for path, content_type in (
+                ('/', 'text/html; charset=utf-8'), ('/mobstiq.css', 'text/css; charset=utf-8'), ('/games/chess.bare', None)
+        ):
+            status, headers, content = app.request('GET', path)
+            self.assertEqual(status, '200 OK')
+            self.assertGreater(len(content), 0)
+            if content_type is not None:
+                self.assertEqual(dict(headers)['Content-Type'], content_type)
+
+
+    def test_play(self):
+        status, headers, _ = Mobstiq('missing.json').request('GET', '/play')
+        self.assertEqual(status, '302 Found')
+        self.assertEqual(dict(headers)['Location'], "/#var.vView='control'")
 
 
 class TestAPI(unittest.TestCase):
 
-    def test_get_service_url(self):
-        with create_test_files([]) as temp_dir, \
-             unittest.mock.patch('socket.socket') as mock_socket_class:
+    def setUp(self):
+        self.config_path = os.path.join(self.enterContext(create_test_files([])), 'mobstiq.json')
+        self.app = Mobstiq(self.config_path)
 
-            # Setup the socket mock
+        # The clock only moves when the test moves it
+        self.now = 1000
+        self.enterContext(unittest.mock.patch('time.time', side_effect=lambda: self.now))
+
+
+    def request(self, api, body=None, query='', status='200 OK'):
+        """Call an API and return its response"""
+        response_status, headers, content = self.app.request(
+            'GET' if body is None else 'POST', f'/{api}', query_string=query,
+            wsgi_input=b'' if body is None else json.dumps(body).encode('utf-8'), environ={'SERVER_PORT': '8080'}
+        )
+        self.assertEqual(response_status, status, content)
+        self.assertListEqual(headers, [('Content-Type', 'application/json')])
+        return json.loads(content.decode('utf-8'))
+
+
+    def post(self, api, player_id, **body):
+        """Call an API and return the player's state"""
+        return self.request(api, {'id': player_id, **body})['state']
+
+
+    def error(self, api, player_id, **body):
+        """Call an API and return its error"""
+        return self.request(api, {'id': player_id, **body}, status='400 Bad Request')['error']
+
+
+    def register(self, *names):
+        """Register players, and return their IDs"""
+        player_ids = [self.request('playerRegister', {'name': name, 'avatar': '🦊'})['id'] for name in names]
+        self.here(*player_ids)
+        return player_ids
+
+
+    def here(self, *player_ids):
+        """The players' phones ask for the state"""
+        for player_id in player_ids:
+            self.request('gameState', query=f'id={player_id}')
+
+
+    def start(self, name, *player_ids):
+        """Start a game"""
+        self.post('gameSetup', player_ids[0], name=name)
+        for player_id in player_ids[1:]:
+            self.post('gameAddPlayer', player_id)
+        return self.post('gameStart', player_ids[0])
+
+
+    def config(self):
+        """Get the saved players' names and wins"""
+        with open(self.config_path, 'r', encoding='utf-8') as fh_config:
+            config = json.load(fh_config)
+        validate_type(MOBSTIQ_TYPES, 'MobstiqConfig', config)
+        return {player['name']: player['wins'] for player in config['players'].values()}
+
+
+    def test_get_service_url(self):
+        with unittest.mock.patch('socket.socket') as mock_socket_class:
             mock_sock = mock_socket_class.return_value
             mock_sock.__enter__.return_value = mock_sock
-            mock_sock.__exit__.return_value = None
             mock_sock.getsockname.return_value = ('192.168.1.100', 54321)
-
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/getServiceURL')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
-
-            # Verify the socket getsockname call
+            self.assertDictEqual(self.request('getServiceURL'), {'url': 'http://192.168.1.100:8080/play'})
             mock_socket_class.assert_called_once_with(socket.AF_INET, socket.SOCK_DGRAM)
             mock_sock.connect.assert_called_once_with(('10.255.255.255', 1))
             mock_sock.getsockname.assert_called_once()
-
-            # Verify the app config
-            expected_config = {'players': {}}
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertFalse(os.path.exists(config_path))
+        self.assertFalse(os.path.exists(self.config_path))
 
 
     def test_get_game_list(self):
-        with create_test_files([]) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/getGameList')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {
-                'games': [
-                    {
-                        'function': 'checkersMain',
-                        'include': 'games/checkers.bare',
-                        'maxPlayers': 2,
-                        'minPlayers': 2,
-                        'name': 'Checkers'
-                    },
-                    {
-                        'function': 'ticTacToeMain',
-                        'include': 'games/ticTacToe.bare',
-                        'maxPlayers': 2,
-                        'minPlayers': 2,
-                        'name': 'Tic Tac Toe'
-                    }
-                ]
-            })
-
-            # Verify the app config
-            expected_config = {'players': {}}
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertFalse(os.path.exists(config_path))
-
-
-    def test_player_register(self):
-        with create_test_files([]) as temp_dir, \
-             unittest.mock.patch('uuid.uuid4', return_value=uuid.UUID('123e4567e89b12d3a456426614174000')):
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('POST', '/playerRegister', wsgi_input=b'{"name": "Player 1"}')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {
-                'id': '123e4567-e89b-12d3-a456-426614174000',
-                'name': 'Player 1'
-            })
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_player_register_name_in_use(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('POST', '/playerRegister', wsgi_input=b'{"name": "Player 1"}')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NameInUse'})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_player_validate(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = \
-                app.request('POST', '/playerValidate', wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {
-                'id': '123e4567-e89b-12d3-a456-426614174000',
-                'name': 'Player 1'
-            })
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_player_validate_invalid_player(self):
-        with create_test_files([]) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = \
-                app.request('POST', '/playerValidate', wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config
-            expected_config = {'players': {}}
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertFalse(os.path.exists(config_path))
-
-
-    def test_game_state(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/gameState')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            })
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_state_no_game(self):
-        with create_test_files([]) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/gameState')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {'players': {}}
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertFalse(os.path.exists(config_path))
-
-
-    def test_game_setup(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameSetup',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000", "name": "Tic Tac Toe"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_setup_invalid_player(self):
-        with create_test_files([]) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameSetup',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000", "name": "Tic Tac Toe"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config
-            expected_config = {'players': {}}
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertFalse(os.path.exists(config_path))
-
-
-    def test_game_setup_invalid_function(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameSetup',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000", "name": "Invalid Game"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidName'})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_setup_in_use(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Chess',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameSetup',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000", "name": "Tic Tac Toe"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InUse'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Chess',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_add_player(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameAddPlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_add_player_already_added(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameAddPlayer',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_add_player_invalid_player(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameAddPlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_add_player_no_game(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameAddPlayer',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInSetup'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_add_player_not_in_setup(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {}
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameAddPlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertDictEqual(response, {'error': 'NotInSetup'})
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {}
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_add_player_too_many(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    },
-                    '323e4567-e89b-12d3-a456-426614174000': {
-                        'id': '323e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 3'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameAddPlayer',
-                wsgi_input=b'{"id": "323e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'TooManyPlayers'})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    },
-                    '323e4567-e89b-12d3-a456-426614174000': {
-                        'id': '323e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 3'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_remove_player(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameRemovePlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_remove_player_invalid_player(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameRemovePlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_remove_player_not_in_setup(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {}
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameRemovePlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInSetup'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {}
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_remove_player_not_in_game(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameRemovePlayer',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_start(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStart',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000'
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_start_no_game(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStart',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInSetup'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_start_not_in_setup(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000'
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStart',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInSetup'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000'
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_start_invalid_player(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStart',
-                wsgi_input=b'{"id": "323e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_start_too_few_players(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStart',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'TooFewPlayers'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': ['123e4567-e89b-12d3-a456-426614174000']
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_update(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000'
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameUpdate',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000", "state": {"board": ["X", "", "", "", "", "", "", "", ""]}}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '223e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_update_round_robin(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '223e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameUpdate',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000", "state": {"board": ["X", "O", "", "", "", "", "", "", ""]}}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', 'O', '', '', '', '', '', '', '']}
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_update_not_in_play(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameUpdate',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000", "state": {"board": ["X", "", "", "", "", "", "", "", ""]}}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInPlay'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_update_invalid_player_not_current(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000'
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameUpdate',
-                wsgi_input=b'{"id": "223e4567-e89b-12d3-a456-426614174000", "state": {"board": ["X", "", "", "", "", "", "", "", ""]}}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000'
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_stop(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStop',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config - game should be removed
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_stop_not_in_play(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStop',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_stop_no_game(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStop',
-                wsgi_input=b'{"id": "123e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInPlay'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_stop_invalid_player(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    },
-                    '323e4567-e89b-12d3-a456-426614174000': {
-                        'id': '323e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 3'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request(
-                'POST', '/gameStop',
-                wsgi_input=b'{"id": "323e4567-e89b-12d3-a456-426614174000"}'
-            )
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'InvalidPlayer'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    },
-                    '323e4567-e89b-12d3-a456-426614174000': {
-                        'id': '323e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 3'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_include(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/gameInclude')
-            response = content_bytes.decode('utf-8')
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'text/plain; charset=utf-8')])
-            self.assertEqual(
-                response,
-                """\
-include 'games/ticTacToe.bare'
-
-mobstiqGameIncludeFunction = 'ticTacToeMain'
-"""
-            )
-
-            # Verify the app config - game should be removed
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ],
-                    'current': '123e4567-e89b-12d3-a456-426614174000',
-                    'state': {'board': ['X', '', '', '', '', '', '', '', '']}
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_include_not_in_play(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/gameInclude')
-            response = content_bytes.decode('utf-8')
-            self.assertEqual(status, '200 OK')
-            self.assertListEqual(headers, [('Content-Type', 'text/plain; charset=utf-8')])
-            self.assertEqual(
-                response,
-                """\
-include 'games/ticTacToe.bare'
-
-mobstiqGameIncludeFunction = 'ticTacToeMain'
-"""
-            )
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    },
-                    '223e4567-e89b-12d3-a456-426614174000': {
-                        'id': '223e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 2'
-                    }
-                },
-                'game': {
-                    'name': 'Tic Tac Toe',
-                    'players': [
-                        '123e4567-e89b-12d3-a456-426614174000',
-                        '223e4567-e89b-12d3-a456-426614174000'
-                    ]
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
-
-
-    def test_game_include_no_game(self):
-        test_files = [
-            ('mobstiq.json', json.dumps({
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }))
-        ]
-        with create_test_files(test_files) as temp_dir:
-            config_path = os.path.join(temp_dir, 'mobstiq.json')
-            app = Mobstiq(config_path)
-
-            status, headers, content_bytes = app.request('GET', '/gameInclude')
-            response = json.loads(content_bytes.decode('utf-8'))
-            self.assertEqual(status, '400 Bad Request')
-            self.assertListEqual(headers, [('Content-Type', 'application/json')])
-            self.assertDictEqual(response, {'error': 'NotInPlay'})
-
-            # Verify the app config (unchanged)
-            expected_config = {
-                'players': {
-                    '123e4567-e89b-12d3-a456-426614174000': {
-                        'id': '123e4567-e89b-12d3-a456-426614174000',
-                        'name': 'Player 1'
-                    }
-                }
-            }
-            with app.config() as config:
-                self.assertDictEqual(config, expected_config)
-
-            # Verify the config file
-            self.assertTrue(os.path.exists(config_path))
-            with open(config_path, 'r', encoding='utf-8') as fh:
-                saved_config = json.loads(fh.read())
-                self.assertDictEqual(saved_config, expected_config)
+        games = self.request('getGameList')['games']
+        self.assertGreaterEqual(len(games), 20)
+        self.assertListEqual([game['name'] for game in games], [game_class.INFO['name'] for game_class in GAMES])
+        self.assertEqual(len({game['title'] for game in games}), len(games))
+        self.assertTrue(all(game['minPlayers'] <= game['maxPlayers'] for game in games))
+
+
+    def test_state(self):
+        state = self.request('gameState')
+        self.assertDictEqual(state, {'now': 1000000, 'tag': state['tag'], 'state': {'players': []}})
+
+        # The state is only returned if it's changed
+        self.assertDictEqual(self.request('gameState', query=f'tag={state["tag"]}'), {'now': 1000000, 'tag': state['tag']})
+        ann_id, = self.register('Ann')
+        ann = {'name': 'Ann', 'avatar': '🦊', 'wins': 0, 'here': True}
+        self.assertDictEqual(self.request('gameState', query=f'tag={state["tag"]}')['state'], {'players': [ann]})
+        self.assertDictEqual(self.request('gameState', query=f'id={ann_id}')['state'], {'players': [ann], 'self': ann})
+
+        # A player that's not registered has no "self"
+        self.assertDictEqual(self.request('gameState', query='id=nobody')['state'], {'players': [ann]})
+
+        # A player whose phone stops asking isn't here
+        self.now += HERE_SECONDS
+        self.assertDictEqual(self.request('gameState')['state'], {'players': []})
+
+
+    def test_register(self):
+        ann_id, bob_id = self.register('  Ann   B ', 'Bob')
+        self.assertDictEqual(self.config(), {'Ann B': 0, 'Bob': 0})
+        self.assertEqual(self.request('playerRegister', {'name': ' ', 'avatar': '🦊'}, status='400 Bad Request')['error'], 'InvalidName')
+
+        # Two players can't have the same name
+        other_id, third_id = self.register('ann b', 'Ann B')
+        self.assertDictEqual(self.config(), {'Ann B': 0, 'Bob': 0, 'ann b 2': 0, 'Ann B 3': 0})
+        self.assertEqual(len({ann_id, bob_id, other_id, third_id}), 4)
+
+        # A player that's been away can come back with another phone
+        self.now += AWAY_SECONDS
+        self.here(bob_id)
+        self.assertEqual(self.request('playerRegister', {'name': 'ANN B', 'avatar': '🐸'})['id'], ann_id)
+        self.assertNotEqual(self.request('playerRegister', {'name': 'Bob', 'avatar': '🐸'})['id'], bob_id)
+        self.assertEqual(self.request('gameState', query=f'id={ann_id}')['state']['self']['avatar'], '🐸')
+
+
+    def test_update(self):
+        ann_id, _ = self.register('Ann', 'Bob')
+        self.assertEqual(
+            self.post('playerUpdate', ann_id, name=' bob ', avatar='🐸')['self'], {'name': 'bob 2', 'avatar': '🐸', 'wins': 0, 'here': True}
+        )
+        self.assertDictEqual(self.config(), {'bob 2': 0, 'Bob': 0})
+
+        # A player can keep their name
+        self.assertEqual(self.post('playerUpdate', ann_id, name='bob 2', avatar='🐸')['self']['name'], 'bob 2')
+        self.assertEqual(self.error('playerUpdate', ann_id, name=' ', avatar='🐸'), 'InvalidName')
+        self.assertEqual(self.error('playerUpdate', 'nobody', name='Cat', avatar='🐸'), 'InvalidPlayer')
+
+
+    def test_setup(self):
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.assertEqual(self.error('gameSetup', 'nobody', name='chess'), 'InvalidPlayer')
+        self.assertEqual(self.error('gameSetup', ann_id, name='nope'), 'InvalidGame')
+        self.assertEqual(self.error('gameAddPlayer', ann_id), 'NotInSetup')
+        self.assertEqual(self.error('gameStart', ann_id), 'NotInSetup')
+        game = self.post('gameSetup', ann_id, name='chess')['game']
+        self.assertDictEqual(game, {'id': 1, 'name': 'chess', 'phase': 'setup', 'seat': 0, 'players': [
+            {'name': 'Ann', 'avatar': '🦊', 'wins': 0, 'here': True}
+        ]})
+        self.assertEqual(self.error('gameSetup', bob_id, name='chess'), 'GameInUse')
+        self.assertEqual(self.error('gameStart', ann_id), 'TooFewPlayers')
+
+        # Join - more than once is fine, even if the game is full
+        self.assertEqual(self.error('gameAddPlayer', 'nobody'), 'InvalidPlayer')
+        for _ in range(2):
+            self.assertEqual(self.post('gameAddPlayer', bob_id)['game']['seat'], 1)
+        self.assertEqual(self.error('gameAddPlayer', cat_id), 'TooManyPlayers')
+        self.assertNotIn('seat', self.request('gameState', query=f'id={cat_id}')['state']['game'])
+        self.assertEqual(self.error('gameStart', cat_id), 'InvalidPlayer')
+        self.assertEqual(self.post('gameStart', bob_id)['game']['phase'], 'play')
+        self.assertEqual(self.error('gameAddPlayer', cat_id), 'NotInSetup')
+        self.assertEqual(self.error('gameSetup', cat_id, name='chess'), 'GameInUse')
+
+
+    def test_setup_remove(self):
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.assertEqual(self.error('gameRemovePlayer', ann_id), 'InvalidSeat')
+        self.post('gameSetup', ann_id, name='dots')
+        self.post('gameAddPlayer', bob_id)
+        self.assertEqual(self.error('gameRemovePlayer', cat_id), 'InvalidSeat')
+        self.assertEqual(self.error('gameRemovePlayer', 'nobody'), 'InvalidPlayer')
+
+        # Another player can only be removed if they're away
+        self.assertEqual(self.error('gameRemovePlayer', cat_id, seat=0), 'InvalidSeat')
+        self.assertEqual(self.error('gameRemovePlayer', cat_id, seat=2), 'InvalidSeat')
+        self.now += HERE_SECONDS
+        state = self.post('gameRemovePlayer', bob_id, seat=0)
+        self.assertListEqual([player['name'] for player in state['game']['players']], ['Bob'])
+
+        # There's no game once everyone leaves
+        self.assertNotIn('game', self.post('gameRemovePlayer', bob_id))
+
+
+    def test_move(self):
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.assertEqual(self.error('gameMove', ann_id, move={'cell': 0}), 'NotInPlay')
+        self.start('ticTacToe', ann_id, bob_id)
+        self.assertEqual(self.error('gameMove', cat_id, move={'cell': 0}), 'NotInPlay')
+        self.assertEqual(self.error('gameMove', bob_id, move={'cell': 0}), 'InvalidMove')
+        self.assertListEqual(self.post('gameMove', ann_id, move={'cell': 4})['game']['view']['cells'], [None] * 4 + [0] + [None] * 4)
+        game = self.request('gameState')['state']['game']
+        self.assertListEqual(game['waiting'], [1])
+        self.assertEqual(game['status'], "Bob's turn")
+        self.assertListEqual(game['events'], [{'id': 1, 'sound': 'blip', 'say': None}])
+
+
+    def test_timer(self):
+        # Asking for the state advances the game
+        ann_id, = self.register('Ann')
+        game = self.start('trivia', ann_id)['game']
+        self.assertEqual(game['deadline'], 1018000)
+        self.assertEqual(game['duration'], 18000)
+        self.now += 18
+        self.assertTrue(self.request('gameState')['state']['game']['view']['right'] is not None)
+
+
+    def win(self, ann_id, bob_id):
+        """Ann beats Bob at tic tac toe"""
+        while True:
+            game = self.request('gameState')['state']['game']
+            if game['phase'] == 'over':
+                return game
+            if not game['waiting']:
+                self.now += 2.5
+                continue
+            is_ann = game['players'][game['waiting'][0]]['name'] == 'Ann'
+            cell = next(cell for cell in ((0, 1, 2) if is_ann else (3, 4, 8)) if game['view']['cells'][cell] is None)
+            self.post('gameMove', ann_id if is_ann else bob_id, move={'cell': cell})
+
+
+    def test_over(self):
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.start('ticTacToe', ann_id, bob_id)
+        self.assertEqual(self.error('gameAgain', ann_id), 'NotOver')
+        game = self.win(ann_id, bob_id)
+        self.assertEqual(game['phase'], 'over')
+        self.assertListEqual(game['winners'], [0])
+        self.assertDictEqual(self.config(), {'Ann': 1, 'Bob': 0, 'Cat': 0})
+
+        # A win only counts once
+        self.here(ann_id, bob_id)
+        self.assertDictEqual(self.config(), {'Ann': 1, 'Bob': 0, 'Cat': 0})
+        self.assertEqual(self.error('gameMove', ann_id, move={'cell': 8}), 'InvalidMove')
+
+        # Play again - the other player goes first
+        self.assertEqual(self.error('gameAgain', 'nobody'), 'InvalidPlayer')
+        game = self.post('gameAgain', ann_id)['game']
+        self.assertEqual(game['phase'], 'setup')
+        self.assertEqual(game['id'], 2)
+        self.assertListEqual([player['name'] for player in game['players']], ['Bob', 'Ann'])
+        self.post('gameStart', ann_id)
+        self.win(ann_id, bob_id)
+        self.assertDictEqual(self.config(), {'Ann': 2, 'Bob': 0, 'Cat': 0})
+
+        # There's no room for a player that's watching, but they can still set up the game again
+        game = self.post('gameAgain', cat_id)['game']
+        self.assertListEqual([player['name'] for player in game['players']], ['Ann', 'Bob'])
+        self.assertNotIn('seat', game)
+
+
+    def test_over_again_away(self):
+        # A player that's away sits out, and a player that was watching joins in
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.start('ticTacToe', ann_id, bob_id)
+        self.win(ann_id, bob_id)
+        self.now += HERE_SECONDS
+        self.here(ann_id, cat_id)
+        self.assertListEqual([player['name'] for player in self.post('gameAgain', cat_id)['game']['players']], ['Ann', 'Cat'])
+
+        # Another game can be set up once one's over
+        self.post('gameStart', ann_id)
+        self.assertEqual(self.error('gameSetup', ann_id, name='chess'), 'GameInUse')
+        self.post('gameRemovePlayer', ann_id)
+        self.assertEqual(self.post('gameSetup', bob_id, name='chess')['game']['name'], 'chess')
+
+
+    def test_leave(self):
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.start('dots', ann_id, bob_id, cat_id)
+        game = self.post('gameRemovePlayer', ann_id)['game']
+        self.assertEqual(game['phase'], 'play')
+        self.assertListEqual([player.get('gone', False) for player in game['players']], [True, False, False])
+        self.assertListEqual(game['waiting'], [1])
+        self.assertEqual(self.error('gameMove', ann_id, move={'edge': 0}), 'InvalidMove')
+
+        # Leaving again does nothing
+        self.assertEqual(self.post('gameRemovePlayer', ann_id)['game']['phase'], 'play')
+
+        # The last player left wins
+        game = self.post('gameRemovePlayer', bob_id)['game']
+        self.assertEqual(game['phase'], 'over')
+        self.assertListEqual(game['winners'], [2])
+        self.assertDictEqual(self.config(), {'Ann': 0, 'Bob': 0, 'Cat': 1})
+
+        # The players that left aren't in the next game
+        self.assertListEqual([player['name'] for player in self.post('gameAgain', cat_id)['game']['players']], ['Cat'])
+
+
+    def test_computer(self):
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.assertEqual(self.error('gameAddComputer', 'nobody', level='easy'), 'InvalidPlayer')
+        self.assertEqual(self.error('gameAddComputer', ann_id, level='easy'), 'NotInSetup')
+        self.post('gameSetup', ann_id, name='trivia')
+        self.assertEqual(self.error('gameAddComputer', ann_id, level='easy'), 'NoComputer')
+        self.post('gameStop', ann_id)
+        self.post('gameSetup', ann_id, name='ticTacToe')
+        self.assertListEqual(self.post('gameAddComputer', ann_id, level='hard')['game']['players'], [
+            {'name': 'Ann', 'avatar': '🦊', 'wins': 0, 'here': True},
+            {'name': 'Computer', 'avatar': '🤖', 'wins': 0, 'here': True, 'computer': 'hard'}
+        ])
+        self.assertEqual(self.error('gameAddComputer', ann_id, level='easy'), 'TooManyPlayers')
+
+        # Anyone can remove a computer player, to change its level or to make room
+        self.assertEqual(len(self.post('gameRemovePlayer', bob_id, seat=1)['game']['players']), 1)
+        self.post('gameAddComputer', ann_id, level='easy')
+        self.assertEqual(self.post('gameStart', ann_id)['game']['status'], 'Your turn!')
+
+        # The computer player thinks for a while, and then it moves
+        game = self.post('gameMove', ann_id, move={'cell': 4})['game']
+        self.assertListEqual(game['waiting'], [1])
+        self.app.party.party.thought.thread.join()
+        self.assertListEqual(self.request('gameState')['state']['game']['waiting'], [1])
+        self.now += THINK_SECONDS[1]
+        game = self.request('gameState')['state']['game']
+        self.assertListEqual(game['waiting'], [0])
+        self.assertEqual(sum(cell is not None for cell in game['view']['cells']), 2)
+
+        # A win with a computer player doesn't count. It's in the next game too, and it goes first.
+        self.app.party.party.game.finish([0])
+        self.here(ann_id)
+        self.assertDictEqual(self.config(), {'Ann': 0, 'Bob': 0})
+        game = self.post('gameAgain', ann_id)['game']
+        self.assertListEqual([player['name'] for player in game['players']], ['Computer', 'Ann'])
+        self.assertListEqual(self.post('gameStart', ann_id)['game']['waiting'], [0])
+
+        # It goes away with the game
+        self.post('gameStop', ann_id)
+        self.assertNotIn('game', self.request('gameState')['state'])
+        self.assertDictEqual(self.app.party.party.computers, {})
+        self.assertIsNone(self.app.party.party.thought)
+
+
+    def test_computer_slow(self):
+        # Nothing happens until the computer player has thought of its move
+        ann_id, = self.register('Ann')
+        self.post('gameSetup', ann_id, name='ticTacToe')
+        self.post('gameAddComputer', ann_id, level='easy')
+        self.post('gameStart', ann_id)
+        with unittest.mock.patch('threading.Thread'):
+            self.post('gameMove', ann_id, move={'cell': 4})
+            self.now += 60
+            self.assertListEqual(self.request('gameState')['state']['game']['waiting'], [1])
+
+
+    def test_computer_leave(self):
+        # Computer players don't play without any people
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.post('gameSetup', ann_id, name='dots')
+        self.post('gameAddComputer', ann_id, level='easy')
+        state = self.post('gameAddComputer', ann_id, level='medium')
+        self.assertListEqual([player['name'] for player in state['game']['players']], ['Ann', 'Computer', 'Computer 2'])
+        self.assertNotIn('game', self.post('gameRemovePlayer', ann_id))
+
+        self.post('gameSetup', ann_id, name='dots')
+        self.post('gameAddComputer', ann_id, level='easy')
+        self.post('gameAddComputer', ann_id, level='medium')
+        self.post('gameAddPlayer', bob_id)
+        self.post('gameStart', ann_id)
+        self.assertEqual(self.error('gameHint', ann_id), 'NoHint')
+        self.assertEqual(self.post('gameRemovePlayer', bob_id)['game']['phase'], 'play')
+        self.post('gameHint', ann_id)
+        game = self.post('gameRemovePlayer', ann_id)['game']
+        self.assertEqual(game['phase'], 'over')
+        self.assertListEqual(game['winners'], [1, 2])
+
+
+    def test_hint(self):
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.assertEqual(self.error('gameHint', ann_id), 'NotInPlay')
+
+        # There are no hints when you're playing with another person
+        self.start('ticTacToe', ann_id, bob_id)
+        self.assertEqual(self.error('gameHint', ann_id), 'NoHint')
+        self.post('gameStop', ann_id)
+
+        self.post('gameSetup', ann_id, name='ticTacToe')
+        self.post('gameAddComputer', ann_id, level='hard')
+        self.assertEqual(self.error('gameHint', ann_id), 'NotInPlay')
+        self.post('gameStart', ann_id)
+        self.assertEqual(self.error('gameHint', bob_id), 'NotInPlay')
+        party = self.app.party.party
+        party.game.cells = [None, None, None, 1, 1, None, None, 0, 0]
+        self.post('gameHint', ann_id)
+        thought = party.hint
+        thought.thread.join()
+
+        # Asking again doesn't think again. The hint is only on the player's phone.
+        self.assertDictEqual(self.post('gameHint', ann_id)['game']['hint'], {'cell': 6})
+        self.assertIs(party.hint, thought)
+        self.assertNotIn('hint', self.request('gameState')['state']['game'])
+
+        # It's for one move
+        self.assertEqual(self.error('gameMove', ann_id, move={'cell': 3}), 'InvalidMove')
+        self.assertIn('hint', self.request('gameState', query=f'id={ann_id}')['state']['game'])
+        self.assertNotIn('hint', self.post('gameMove', ann_id, move={'cell': 0})['game'])
+        self.assertEqual(self.error('gameHint', ann_id), 'NoHint')
+        self.post('gameRemovePlayer', ann_id)
+        self.assertEqual(self.error('gameHint', ann_id), 'NoHint')
+
+
+    def test_stop(self):
+        # Anyone can stop the game
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.start('ticTacToe', ann_id, bob_id)
+        self.assertEqual(self.error('gameStop', 'nobody'), 'InvalidPlayer')
+        self.assertNotIn('game', self.post('gameStop', cat_id))
+        self.assertDictEqual(self.config(), {'Ann': 0, 'Bob': 0, 'Cat': 0})
+
+
+    def test_wins(self):
+        # Winning on your own, or a tie, isn't a win
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.start('trivia', ann_id)
+        self.now += 1000
+        self.assertListEqual(self.request('gameState')['state']['game']['winners'], [0])
+        self.start('trivia', ann_id, bob_id)
+        self.now += 1000
+        self.assertListEqual(self.request('gameState')['state']['game']['winners'], [0, 1])
+        self.assertDictEqual(self.config(), {'Ann': 0, 'Bob': 0})
+
+
+    def test_underdogs(self):
+        # A player that hasn't won in a while gets a bonus
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        for _ in range(3):
+            self.start('ticTacToe', ann_id, bob_id)
+            self.assertNotIn('bonuses', self.request('gameState')['state']['game'])
+            self.win(ann_id, bob_id)
+        self.assertListEqual(self.start('trivia', bob_id, ann_id)['game']['bonuses'], [50, 0])
+
+        # Until they win
+        self.post('gameMove', bob_id, move={'choice': self.app.party.party.game.right})
+        self.now += 1000
+        self.assertListEqual(self.request('gameState')['state']['game']['winners'], [0])
+        self.assertNotIn('bonuses', self.start('trivia', bob_id, ann_id)['game'])

@@ -3,15 +3,20 @@
     <head>
         <title>mobstiq</title>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="theme-color" content="#1b1035">
+        <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='85' font-size='85'>🎉</text></svg>">
         <link rel="stylesheet" href="./markdown-up/app.css">
-        <link rel="preload" href="https://craigahobbs.github.io/markdown-up/bare-script/static/markdown.css" as="style">
-        <link rel="modulepreload" href="https://craigahobbs.github.io/markdown-up/lib/appImports.js" as="script">
+        <link rel="stylesheet" href="./mobstiq.css">
+        <link rel="preload" href="./markdown-up/bare-script/static/markdown.css" as="style">
+        <link rel="modulepreload" href="./markdown-up/lib/appImports.js" as="script">
     </head>
+    <script type="module" src="./mobstiq.js"></script>
     <script type="module">
-        import {MarkdownUp} from 'https://craigahobbs.github.io/markdown-up/lib/appImports.js';
+        import {MarkdownUp} from './markdown-up/lib/appImports.js';
         const app = new MarkdownUp(window, {
-            'systemPrefix': './markdown-up/include/',
+            'darkMode': true,
+            'menu': false,
             'markdownText': `\
 ~~~ markdown-script
 include 'mobstiq.bare'

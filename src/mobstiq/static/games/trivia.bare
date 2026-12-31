@@ -1,0 +1,22 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Trivia
+function triviaRender(game):
+    view = objectGet(game, 'view')
+    question = [ \
+        uiRound('Question', objectGet(view, 'round'), objectGet(view, 'rounds'), objectGet(view, 'multiple')), \
+        uiDiv('category-label', objectGet(view, 'category')), \
+        uiDiv('question', objectGet(view, 'question')) \
+    ]
+    picks = objectGet(view, 'picks')
+    gain = objectGet(view, 'gain')
+    return uiDiv('quiz', [ \
+        question, \
+        uiChoices(game, objectGet(view, 'choices'), objectGet(view, 'pick'), objectGet(view, 'right'), if(picks, picks)), \
+        if(gain != null, uiGain(gain)) \
+    ])
+endfunction

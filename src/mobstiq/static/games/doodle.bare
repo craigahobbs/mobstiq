@@ -1,0 +1,114 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# The drawing's width and height
+doodleSize = 1000
+
+
+doodleColors = ['#1f2430', '#f03e4d', '#ff922b', '#ffd43b', '#37b24d', '#339af0', '#9c36b5', '#a5673f', '#ffffff']
+
+
+# Render Doodle
+function doodleRender(game):
+    view = objectGet(game, 'view')
+    seat = objectGet(game, 'seat')
+    isDraw = objectGet(view, 'phase') == 'draw'
+
+    # The main screen
+    if seat == null:
+        rows = []
+        for gain in objectGet(view, 'gains'):
+            arrayPush(rows, uiPlayer(game, objectGet(gain, 'seat'), 'good', uiSpan('points', '+' + objectGet(gain, 'gain'))))
+        endfor
+
+        # The last guess is first, so that it's always on the screen
+        for guess in arrayReverse(arrayCopy(objectGet(view, 'guesses'))):
+            arrayPush(rows, uiPlayer(game, objectGet(guess, 'seat'), '', uiSpan('note', objectGet(guess, 'guess'))))
+        endfor
+        return uiDiv('doodle-main', [ \
+            uiDiv('stage', doodleDrawing(view)), \
+            uiDiv('doodle-side', [uiDiv('word', stringUpper(objectGet(view, 'hint'))), uiDiv('rows', rows)]) \
+        ])
+    endif
+
+    # The end of a drawing?
+    if !isDraw:
+        return [uiGain(objectGet(view, 'gain')), if(objectHas(view, 'strokes'), doodleDrawing(view))]
+    endif
+    return if(seat == objectGet(view, 'drawer'), doodleDraw(game), doodleGuess(game))
+endfunction
+
+
+# The drawing
+function doodleDrawing(view, elem):
+    lines = []
+    for stroke in objectGet(view, 'strokes'):
+        points = objectGet(stroke, 'points')
+
+        # A lone point is a dot
+        points = arrayJoin(if(arrayLength(points) == 2, arrayExtend(arrayCopy(points), points), points), ' ')
+        arrayPush(lines, uiShape('polyline', {'points': points, 'stroke': objectGet(stroke, 'color')}))
+    endfor
+    return uiDiv('drawing', [uiSvg('strokes', doodleSize, doodleSize, lines), elem])
+endfunction
+
+
+# The drawer's phone
+function doodleDraw(game):
+    view = objectGet(game, 'view')
+    if !objectHas(game, 'moveFn'):
+        return doodleDrawing(view)
+    endif
+    color = uiLocal(game, 'color', arrayGet(doodleColors, 0))
+    colors = []
+    for other in doodleColors:
+        arrayPush(colors, uiButton('color' + if(other == color, ' picked', ''), null, uiSetLocal(game, 'color', other), '--p: ' + other))
+    endfor
+    pad = { \
+        'html': 'mobstiq-pad', \
+        'attr': {'color': color, 'id': 'doodle', 'size': '' + doodleSize}, \
+        'callback': {'stroke': systemPartial(uiOnValue, game, 'doodle', {'color': color}, 'points', true)} \
+    }
+    hasStrokes = arrayLength(objectGet(view, 'strokes')) > 0
+    return [ \
+        doodleDrawing(view, pad), \
+        uiDiv('colors', colors), \
+        uiDiv('buttons', [ \
+            uiButton('button small', '↩ Undo', if(hasStrokes, uiMove(game, {'undo': true}))), \
+            uiButton('button small', '🗑 Clear', if(hasStrokes, uiMove(game, {'clear': true}))) \
+        ]) \
+    ]
+endfunction
+
+
+# A guesser's phone - the letters fill in the word's blanks
+function doodleGuess(game):
+    view = objectGet(game, 'view')
+    if !objectGet(view, 'guessing') || !objectHas(game, 'moveFn'):
+        return uiDiv('cool', uiDiv('huge', '🎉'))
+    endif
+    typed = uiLocal(game, 'typed', '')
+    words = []
+    guess = []
+    start = 0
+    for length in objectGet(view, 'letters'):
+        letters = []
+        while arrayLength(letters) < length:
+            index = start + arrayLength(letters)
+            arrayPush(letters, uiSpan('letter', stringUpper(uiSlice(typed, index, index + 1))))
+        endwhile
+        arrayPush(words, uiSpan('letters', letters))
+        arrayPush(guess, uiSlice(typed, start, start + length))
+        start = start + length
+    endfor
+    last = objectGet(view, 'last')
+    onGuess = if(typed, uiMove(game, {'guess': arrayJoin(guess, ' ')}))
+    return [ \
+        uiDiv('note', if(last != null, '"' + last + '" is wrong', 'Look at the big screen!')), \
+        uiDiv('blanks', words), \
+        uiKeyboard(game, start, onGuess) \
+    ]
+endfunction

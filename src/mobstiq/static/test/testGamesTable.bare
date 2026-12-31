@@ -1,0 +1,743 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/crazyEights.bare'
+include '../games/dots.bare'
+include '../games/liarsDice.bare'
+include '../games/memory.bare'
+include '../games/mines.bare'
+include '../games/twenty48.bare'
+include '../games/wordRace.bare'
+include '../games/yacht.bare'
+include '../ui.bare'
+include 'testHelpers.bare'
+
+
+#
+# Crazy Eights
+#
+
+
+function testCrazyEightsRender_main():
+    view = {'top': '3D', 'suit': 'D', 'step': 1, 'note': null, 'counts': [7, 1, 4]}
+    unittestDeepEqual(testOutline(crazyEightsRender(testMain(view, {'waiting': [0]}))), [ \
+        'div.cards-main', \
+        '  div.players', \
+        '    div.player.waiting style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.points "🃏 7"', \
+        '    span.arrow "➜"', \
+        '    div.player.one style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.points "🃏 1"', \
+        '    span.arrow "➜"', \
+        '    div.player style=--p: #ffc21a', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.player-name "Cat"', \
+        '      span.points "🃏 4"', \
+        '  div.pile', \
+        '    div.card.red.pop', \
+        '      span.rank "3"', \
+        '      span.suit "♦"' \
+    ])
+
+    # The last card was an eight, and the players are going the other way
+    view = {'top': '8S', 'suit': 'H', 'step': -1, 'note': 'Reverse!', 'counts': [7, 1]}
+    unittestDeepEqual(testOutline(crazyEightsRender(testMain(view, {'waiting': [1]}))), [ \
+        'div.cards-main', \
+        '  div.players', \
+        '    div.player style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.points "🃏 7"', \
+        '    span.arrow "⬅"', \
+        '    div.player.waiting style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.points "🃏 1"', \
+        '  div.pile', \
+        '    div.card.pop', \
+        '      span.rank "8"', \
+        '      span.suit "♠"', \
+        '    div.eight-suit.red.pop "♥"', \
+        '    div.note "Reverse!"' \
+    ])
+endfunction
+unittestRunTest('testCrazyEightsRender_main')
+
+
+async function testCrazyEightsRender_phone():
+    view = { \
+        'top': '3D', 'suit': 'D', 'step': 1, 'note': null, 'counts': [3, 1, 4], \
+        'hand': ['9S', '3H', '8C'], 'plays': ['3H', '8C'], 'drew': false \
+    }
+    unittestDeepEqual(testOutline(testFind(crazyEightsRender(testPhone(view)), 'hand')), [ \
+        'div.hand', \
+        '  div.card.dim', \
+        '    span.rank "9"', \
+        '    span.suit "♠"', \
+        '  button.card.red @click', \
+        '    span.rank "3"', \
+        '    span.suit "♥"', \
+        '  button.card @click', \
+        '    span.rank "8"', \
+        '    span.suit "♣"' \
+    ])
+    unittestDeepEqual(testUse(crazyEightsRender(testPhone(view))), [ \
+        '3 ♥ => move {"card":"3H"}', \
+        '8 ♣ => local selected "8C"', \
+        'Draw a card => move {"draw":true}' \
+    ])
+
+    # The player drew a card that they can't play
+    objectAssign(view, {'plays': [], 'drew': true})
+    unittestDeepEqual(testUse(crazyEightsRender(testPhone(view))), ['Pass => move {"pass":true}'])
+
+    # It's not the player's turn
+    model = crazyEightsRender(testPhone(view, {'waiting': [1]}))
+    unittestDeepEqual(testControls(model), [])
+    unittestEqual(testFind(model, 'dim'), null)
+endfunction
+unittestRunTest('testCrazyEightsRender_phone')
+
+
+async function testCrazyEightsRender_suit():
+    # Choose the eight's suit
+    view = {'top': '3D', 'suit': 'D', 'step': 1, 'note': null, 'counts': [2, 1, 4], 'hand': ['9S', '8C'], 'plays': ['8C'], 'drew': false}
+    model = crazyEightsRender(testPhone(view, {'local': {'selected': '8C'}}))
+    unittestDeepEqual(testOutline(testFind(model, 'buttons')), [ \
+        'div.buttons', \
+        '  button.button.suit-choice @click "♠"', \
+        '  button.button.suit-choice.red @click "♥"', \
+        '  button.button.suit-choice.red @click "♦"', \
+        '  button.button.suit-choice @click "♣"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        '♠ => move {"card":"8C","suit":"S"}', \
+        '♥ => move {"card":"8C","suit":"H"}', \
+        '♦ => move {"card":"8C","suit":"D"}', \
+        '♣ => move {"card":"8C","suit":"C"}' \
+    ])
+endfunction
+unittestRunTest('testCrazyEightsRender_suit')
+
+
+#
+# Dots and Boxes
+#
+
+
+async function testDotsRender():
+    # The first box is the second player's
+    edges = testSparse(60, {'0': 0, '5': 1, '30': 0, '31': 1})
+    view = {'edges': edges, 'boxes': testSparse(25, {'0': 1}), 'last': 31}
+    model = dotsRender(testPhone(view))
+    outline = testOutline(model)
+    unittestDeepEqual(arraySlice(outline, 0, 6), [ \
+        'svg.dots viewBox=0 0 600 600', \
+        '  rect x=50 y=50 width=100 height=100 fill=#2f8dff opacity=0.45', \
+        '  text.dots-owner x=100 y=104 "🐸"', \
+        '  line.edge.drawn stroke=#ff4d5e x1=50 y1=50 x2=150 y2=50', \
+        '  line.edge stroke=#ffffff x1=150 y1=50 x2=250 y2=50', \
+        '  polygon.touch points=150 50 200 0 250 50 200 100 @click' \
+    ])
+
+    # A finger can draw the edges that aren't drawn yet
+    unittestDeepEqual(arraySlice(outline, 66, 70), [ \
+        '  polygon.touch points=350 50 400 100 350 150 300 100 @click', \
+        '  line.edge stroke=#ffffff x1=450 y1=50 x2=450 y2=150', \
+        '  polygon.touch points=450 50 500 100 450 150 400 100 @click', \
+        '  line.edge stroke=#ffffff x1=550 y1=50 x2=550 y2=150' \
+    ])
+    unittestDeepEqual(arraySlice(outline, arrayLength(outline) - 37, arrayLength(outline) - 35), [ \
+        '  polygon.touch points=550 450 600 500 550 550 500 500 @click', \
+        '  circle.dot cx=50 cy=50 r=10' \
+    ])
+    uses = testUse(model)
+    unittestEqual(arrayLength(uses), 56)
+    unittestEqual(arrayGet(uses, 0), 'click => move {"edge":1}')
+    unittestEqual(arrayGet(uses, 55), 'click => move {"edge":59}')
+
+    # A hint's edge glows
+    model = dotsRender(testPhone(view, {'hint': {'edge': 59}}))
+    unittestDeepEqual( \
+        testOutline(testFind(model, 'advice')), \
+        ['line.edge.advice stroke=#ffffff x1=550 y1=450 x2=550 y2=550'] \
+    )
+
+    # The main screen
+    model = dotsRender(testMain(view, {'waiting': [0]}))
+    unittestDeepEqual(testControls(model), [])
+    unittestEqual(arrayLength(testOutline(model)), 1 + 2 + 60 + 36)
+endfunction
+unittestRunTest('testDotsRender')
+
+
+#
+# Liar's Dice
+#
+
+
+function testLiarsDiceRender_main():
+    # There's no bid yet, and the dice are hidden
+    view = {'dice': [[0, 0], [], [0]], 'bid': null, 'bidder': null, 'call': null, 'total': 3}
+    unittestDeepEqual(testOutline(liarsDiceRender(testMain(view))), [ \
+        'div.liars-main', \
+        '  div.bid', \
+        '    div.note "3 dice are on the table. Ones are wild!"', \
+        '  div.rows', \
+        '    div.player style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.dice', \
+        '        div.die.hidden "?"', \
+        '        div.die.hidden "?"', \
+        '    div.player style=--p: #ffc21a', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.player-name "Cat"', \
+        '      span.dice', \
+        '        div.die.hidden "?"' \
+    ])
+endfunction
+unittestRunTest('testLiarsDiceRender_main')
+
+
+function testLiarsDiceRender_call():
+    # The dice that count are bright - ones are wild
+    view = { \
+        'dice': [[1, 4], [], [3]], 'bid': [2, 3], 'bidder': 2, 'total': 3, \
+        'call': {'caller': 0, 'found': 2, 'loser': 0} \
+    }
+    model = liarsDiceRender(testMain(view))
+    unittestDeepEqual(testOutline(testFind(model, 'call')), [ \
+        'div.call', \
+        '  div.note "Ann called it! There are 2."', \
+        '  div.player.loser style=--p: #ff4d5e', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.player-name "Ann"', \
+        '    span.note "loses a die"' \
+    ])
+    unittestDeepEqual(testText(testFind(model, 'bid')), [ \
+        '🐱', \
+        'Cat', \
+        'says', \
+        '2 ×', \
+        'Ann called it! There are 2.', \
+        '🦊', \
+        'Ann', \
+        'loses a die' \
+    ])
+    dice = objectGet(testFind(model, 'rows'), 'elem')
+    unittestEqual(arrayLength(dice), 2)
+    unittestEqual(testFind(arrayGet(dice, 0), 'dim') != null, true)
+    unittestEqual(testFind(arrayGet(dice, 1), 'dim'), null)
+
+    # The phones show it, too
+    objectSet(view, 'call', {'caller': 0, 'found': 1, 'loser': 2})
+    model = liarsDiceRender(testPhone(view, {'waiting': []}))
+    unittestDeepEqual(testText(testFind(model, 'call')), [ \
+        'Ann called it! There is 1.', \
+        '🐱', \
+        'Cat', \
+        'loses a die' \
+    ])
+endfunction
+unittestRunTest('testLiarsDiceRender_call')
+
+
+async function testLiarsDiceRender_firstBid():
+    # The lowest bid is one die that's a one
+    view = {'dice': [[2, 5], [0], [0]], 'bid': null, 'bidder': null, 'call': null, 'total': 4}
+    model = liarsDiceRender(testPhone(view))
+    unittestDeepEqual(testText(testFind(model, 'bid')), ['4 dice are on the table. Ones are wild!'])
+    unittestDeepEqual(testUse(model), [ \
+        '+ => local selected [2,1]', \
+        'click => local selected [1,1]', \
+        'click => local selected [1,2]', \
+        'click => local selected [1,3]', \
+        'click => local selected [1,4]', \
+        'click => local selected [1,5]', \
+        'click => local selected [1,6]', \
+        'Bid 1 => move {"count":1,"face":1}' \
+    ])
+
+    # It's not the player's turn
+    model = liarsDiceRender(testPhone(view, {'waiting': [1]}))
+    unittestDeepEqual(testControls(model), [])
+endfunction
+unittestRunTest('testLiarsDiceRender_firstBid')
+
+
+async function testLiarsDiceRender_nextBid():
+    # The next bid is higher
+    view = {'dice': [[2, 5], [0], [0]], 'bid': [2, 6], 'bidder': 1, 'call': null, 'total': 4}
+    unittestDeepEqual(testUse(liarsDiceRender(testPhone(view))), [ \
+        '+ => local selected [4,1]', \
+        'click => local selected [3,1]', \
+        'click => local selected [3,2]', \
+        'click => local selected [3,3]', \
+        'click => local selected [3,4]', \
+        'click => local selected [3,5]', \
+        'click => local selected [3,6]', \
+        'Bid 3 => move {"count":3,"face":1}', \
+        'Liar! => move {"liar":true}' \
+    ])
+
+    # More dice
+    model = liarsDiceRender(testPhone(view, {'local': {'selected': [4, 2]}}))
+    unittestDeepEqual(testText(testFind(model, 'counter-value')), ['4 ×'])
+    unittestDeepEqual(testFind(model, 'picked'), uiDie(2, 'picked', '<function>'))
+    unittestDeepEqual(testUse(liarsDiceRender(testPhone(view, {'local': {'selected': [4, 2]}}))), [ \
+        '− => local selected [3,2]', \
+        'click => local selected [4,1]', \
+        'click => local selected [4,2]', \
+        'click => local selected [4,3]', \
+        'click => local selected [4,4]', \
+        'click => local selected [4,5]', \
+        'click => local selected [4,6]', \
+        'Bid 4 => move {"count":4,"face":2}', \
+        'Liar! => move {"liar":true}' \
+    ])
+
+    # What's chosen is too low by now
+    unittestDeepEqual(testUse(liarsDiceRender(testPhone(view, {'local': {'selected': [2, 5]}}))), [ \
+        '+ => local selected [3,5]', \
+        'click => local selected [2,1]', \
+        'click => local selected [2,2]', \
+        'click => local selected [2,3]', \
+        'click => local selected [2,4]', \
+        'click => local selected [2,5]', \
+        'click => local selected [2,6]', \
+        'Liar! => move {"liar":true}' \
+    ])
+endfunction
+unittestRunTest('testLiarsDiceRender_nextBid')
+
+
+#
+# Memory
+#
+
+
+async function testMemoryRender():
+    # Two cards are matched, and one is turned over
+    view = {'cards': ['🍩', null, '🍩', '🤖', null, null], 'owners': [1, null, 1, null, null, null]}
+    board = memoryRender(testPhone(view))
+    unittestDeepEqual(testOutline(board), [ \
+        'div.board.memory style=--columns: 5; --rows: 2', \
+        '  div.cell.memory-card.up.owned style=--p: #2f8dff "🍩"', \
+        '  button.cell.memory-card @click "?"', \
+        '  div.cell.memory-card.up.owned style=--p: #2f8dff "🍩"', \
+        '  div.cell.memory-card.up "🤖"', \
+        '  button.cell.memory-card @click "?"', \
+        '  button.cell.memory-card @click "?"' \
+    ])
+    unittestDeepEqual(testUse(board), [ \
+        '? => move {"card":1}', \
+        '? => move {"card":4}', \
+        '? => move {"card":5}' \
+    ])
+
+    # The main screen is wider
+    unittestDeepEqual(testOutline(memoryRender(testMain(view, {'waiting': [0]}))), [ \
+        'div.board.memory style=--columns: 6; --rows: 1', \
+        '  div.cell.memory-card.up.owned style=--p: #2f8dff "🍩"', \
+        '  div.cell.memory-card "?"', \
+        '  div.cell.memory-card.up.owned style=--p: #2f8dff "🍩"', \
+        '  div.cell.memory-card.up "🤖"', \
+        '  div.cell.memory-card "?"', \
+        '  div.cell.memory-card "?"' \
+    ])
+endfunction
+unittestRunTest('testMemoryRender')
+
+
+#
+# Minefield
+#
+
+
+# Create a Minefield view
+function testMinesView(resting):
+    return {'columns': 3, 'rows': 2, 'cells': [null, 'flag', 0, 1, 'mine', null], 'lives': 2, 'resting': resting}
+endfunction
+
+
+async function testMinesRender_dig():
+    model = minesRender(testPhone(testMinesView(false)))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.lives "❤️❤️"', \
+        'div.board.mines style=--columns: 3; --rows: 2', \
+        '  button.cell.mine-cell @click', \
+        '  div.cell.mine-cell "🚩"', \
+        '  div.cell.mine-cell.clear style=color: ', \
+        '  div.cell.mine-cell.clear style=color: #5aa9ff "1"', \
+        '  div.cell.mine-cell.boom "💣"', \
+        '  button.cell.mine-cell @click', \
+        'div.buttons', \
+        '  button.button @click "⛏️ Dig"', \
+        '  button.button.off @click "🚩 Flag"' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'click => move {"dig":0}', \
+        'click => move {"dig":5}', \
+        '⛏️ Dig => local flagging false', \
+        '🚩 Flag => local flagging true' \
+    ])
+endfunction
+unittestRunTest('testMinesRender_dig')
+
+
+async function testMinesRender_flag():
+    # A flag can be taken away
+    model = minesRender(testPhone(testMinesView(false), {'local': {'flagging': true}}))
+    unittestDeepEqual(testOutline(testFind(model, 'buttons')), [ \
+        'div.buttons', \
+        '  button.button.off @click "⛏️ Dig"', \
+        '  button.button @click "🚩 Flag"' \
+    ])
+    unittestDeepEqual(testUse(testFind(model, 'board')), [ \
+        'click => move {"flag":0}', \
+        '🚩 => move {"flag":1}', \
+        'click => move {"flag":5}' \
+    ])
+endfunction
+unittestRunTest('testMinesRender_flag')
+
+
+async function testMinesRender_resting():
+    # A player that dug up a mine takes a break
+    model = minesRender(testPhone(testMinesView(true)))
+    unittestDeepEqual(testControls(testFind(model, 'board')), [])
+    unittestEqual(arrayGet(testOutline(testFind(model, 'board')), 0), 'div.board.mines.resting style=--columns: 3; --rows: 2')
+
+    # There aren't any lives when there's more than one player
+    view = objectAssign(testMinesView(false), {'lives': null})
+    model = minesRender(testMain(view))
+    unittestDeepEqual(testControls(model), [])
+    unittestEqual(testFind(model, 'lives'), null)
+endfunction
+unittestRunTest('testMinesRender_resting')
+
+
+#
+# 2048
+#
+
+
+function testTwenty48Render_main():
+    model = twenty48Render(testMain({'boards': [[2, 0], [0, 4]]}))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.stages style=--columns: 2', \
+        '  div.stage', \
+        '    div.ocean-name', \
+        '      div.player style=--p: #ff4d5e', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.player-name "Ann"', \
+        '    div.board.twenty48 style=--columns: 4; --rows: 1', \
+        '      div.cell.slot', \
+        '        span.number style=--h: 353; --l: 37% "2"', \
+        '      div.cell.slot', \
+        '        span.none', \
+        '  div.stage', \
+        '    div.ocean-name', \
+        '      div.player style=--p: #2f8dff', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.player-name "Bob"', \
+        '    div.board.twenty48 style=--columns: 4; --rows: 1', \
+        '      div.cell.slot', \
+        '        span.none', \
+        '      div.cell.slot', \
+        '        span.number style=--h: 326; --l: 40% "4"' \
+    ])
+
+    # Four boards are in two rows
+    model = twenty48Render(testMain({'boards': [[2], [4], [8]]}))
+    unittestEqual(arrayGet(testOutline(model), 0), 'div.stages style=--columns: 3')
+    game = testMain({'boards': [[2], [4], [8], [16]]})
+    arrayPush(objectGet(game, 'players'), {'name': 'Dan', 'avatar': '🐼'})
+    unittestEqual(arrayGet(testOutline(twenty48Render(game)), 0), 'div.stages style=--columns: 3')
+endfunction
+unittestRunTest('testTwenty48Render_main')
+
+
+async function testTwenty48Render_phone():
+    model = twenty48Render(testPhone({'board': [0, 2, 1024, 65536], 'new': 1}))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.swiping', \
+        '  div.board.twenty48 style=--columns: 4; --rows: 1', \
+        '    div.cell.slot', \
+        '      span.none', \
+        '    div.cell.slot', \
+        '      span.number.pop style=--h: 353; --l: 37% "2"', \
+        '    div.cell.slot', \
+        '      span.number.long style=--h: 110; --l: 60% "1024"', \
+        '    div.cell.slot', \
+        '      span.number.long style=--h: -52; --l: 60% "65536"', \
+        '  mobstiq-swipe id=swipe @swipe', \
+        '  div.note "Swipe!"' \
+    ])
+    unittestDeepEqual( \
+        testUse(model, {'documentInputValue': {'swipe': 0}}), \
+        ['swipe => documentInputValue ["swipe"], move {"slide":0}'] \
+    )
+endfunction
+unittestRunTest('testTwenty48Render_phone')
+
+
+#
+# Word Race
+#
+
+
+function testWordRaceRender_main():
+    # The main screen has the players' marks, but not their letters
+    view = {'round': 3, 'rounds': 3, 'guessing': false, 'word': 'house', 'marks': [['xygxx', 'ggggg'], [], []]}
+    model = wordRaceRender(testMain(view))
+    unittestDeepEqual(testText(model), [ \
+        'Word 3 of 3', \
+        '2× points!', \
+        'house', \
+        '🦊', \
+        'Ann', \
+        '🐸', \
+        'Bob', \
+        '🐱', \
+        'Cat' \
+    ])
+    unittestEqual(arrayGet(testOutline(testFind(model, 'stages')), 0), 'div.stages style=--columns: 3')
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['div.cell.tile-letter ""']), [ \
+        '0: div.cell.tile-letter.x " "', \
+        '1: div.cell.tile-letter.y " "', \
+        '2: div.cell.tile-letter.g " "', \
+        '3: div.cell.tile-letter.x " "', \
+        '4: div.cell.tile-letter.x " "', \
+        '5: div.cell.tile-letter.g " "', \
+        '6: div.cell.tile-letter.g " "', \
+        '7: div.cell.tile-letter.g " "', \
+        '8: div.cell.tile-letter.g " "', \
+        '9: div.cell.tile-letter.g " "' \
+    ])
+
+    # Five boards are in two rows
+    game = testMain(objectAssign(view, {'round': 1, 'word': null, 'marks': [[], [], [], [], []]}))
+    arrayPush(objectGet(game, 'players'), {'name': 'Dan', 'avatar': '🐼'}, {'name': 'Eve', 'avatar': '🦉'})
+    model = wordRaceRender(game)
+    unittestDeepEqual(testText(testFind(model, 'round')), ['Word 1 of 3'])
+    unittestEqual(testFind(model, 'word'), null)
+    unittestEqual(arrayGet(testOutline(testFind(model, 'stages')), 0), 'div.stages style=--columns: 4')
+endfunction
+unittestRunTest('testWordRaceRender_main')
+
+
+async function testWordRaceRender_phone():
+    # The keys have the best mark of each letter
+    guesses = [{'word': 'hello', 'marks': 'xyyxx'}, {'word': 'steep', 'marks': 'xxgxy'}]
+    view = {'round': 1, 'rounds': 3, 'guessing': true, 'word': null, 'guesses': guesses}
+    model = wordRaceRender(testPhone(view, {'local': {'typed': 'ma'}}))
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['div.cell.tile-letter ""']), [ \
+        '0: div.cell.tile-letter.x "H"', \
+        '1: div.cell.tile-letter.y "E"', \
+        '2: div.cell.tile-letter.y "L"', \
+        '3: div.cell.tile-letter.x "L"', \
+        '4: div.cell.tile-letter.x "O"', \
+        '5: div.cell.tile-letter.x "S"', \
+        '6: div.cell.tile-letter.x "T"', \
+        '7: div.cell.tile-letter.g "E"', \
+        '8: div.cell.tile-letter.x "E"', \
+        '9: div.cell.tile-letter.y "P"', \
+        '10: div.cell.tile-letter "M"', \
+        '11: div.cell.tile-letter "A"' \
+    ])
+    marks = []
+    for key in testOutline(testFind(model, 'keyboard')):
+        if regexMatch(regexNew('key[.][gxy] '), key) != null:
+            arrayPush(marks, stringTrim(key))
+        endif
+    endfor
+    unittestDeepEqual(marks, [ \
+        'button.key.g data-key=e @pointerdown "E"', \
+        'button.key.x data-key=t @pointerdown "T"', \
+        'button.key.x data-key=o @pointerdown "O"', \
+        'button.key.y data-key=p @pointerdown "P"', \
+        'button.key.x data-key=s @pointerdown "S"', \
+        'button.key.x data-key=h @pointerdown "H"', \
+        'button.key.y data-key=l @pointerdown "L"' \
+    ])
+
+    # The word can't be entered until it's long enough
+    unittestEqual(arrayLength(testControls(model)), 27)
+    model = wordRaceRender(testPhone(view, {'local': {'typed': 'lunar'}}))
+    unittestDeepEqual(testUse(model), [ \
+        '✓ => move {"word":"lunar"}', \
+        '⌫ => local typed "luna"' \
+    ])
+endfunction
+unittestRunTest('testWordRaceRender_phone')
+
+
+function testWordRaceRender_done():
+    view = {'round': 1, 'rounds': 3, 'guessing': false, 'word': 'lunar', 'guesses': [{'word': 'lunar', 'marks': 'ggggg'}]}
+    model = wordRaceRender(testPhone(view, {'local': {'typed': 'ma'}, 'waiting': [1]}))
+    unittestDeepEqual(testText(testFind(model, 'word')), ['lunar'])
+    unittestDeepEqual(testControls(model), [])
+    unittestDeepEqual(testCells(testFind(model, 'board'), ['div.cell.tile-letter ""']), [ \
+        '0: div.cell.tile-letter.g "L"', \
+        '1: div.cell.tile-letter.g "U"', \
+        '2: div.cell.tile-letter.g "N"', \
+        '3: div.cell.tile-letter.g "A"', \
+        '4: div.cell.tile-letter.g "R"' \
+    ])
+endfunction
+unittestRunTest('testWordRaceRender_done')
+
+
+#
+# Yacht
+#
+
+
+function testYachtRender_main():
+    # The players' dice, or what they scored last
+    view = { \
+        'round': 2, 'dice': [[1, 6], [], []], 'held': [[1], [], []], \
+        'last': [null, {'category': 'fullHouse', 'score': 25}, null] \
+    }
+    model = yachtRender(testMain(view))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.rows', \
+        '  div.player style=--p: #ff4d5e', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.player-name "Ann"', \
+        '    span.dice', \
+        '      div.die', \
+        '        svg.pips viewBox=0 0 100 100', \
+        '          circle cx=50 cy=50 r=10', \
+        '      div.die.held', \
+        '        svg.pips viewBox=0 0 100 100', \
+        '          circle cx=25 cy=25 r=10', \
+        '          circle cx=75 cy=25 r=10', \
+        '          circle cx=25 cy=50 r=10', \
+        '          circle cx=75 cy=50 r=10', \
+        '          circle cx=25 cy=75 r=10', \
+        '          circle cx=75 cy=75 r=10', \
+        '  div.player style=--p: #2f8dff', \
+        '    span.avatar style=--p: #2f8dff "🐸"', \
+        '    span.player-name "Bob"', \
+        '    span.note "Full house for 25"', \
+        '  div.player style=--p: #ffc21a', \
+        '    span.avatar style=--p: #ffc21a "🐱"', \
+        '    span.player-name "Cat"', \
+        '    span.note "…"' \
+    ])
+endfunction
+unittestRunTest('testYachtRender_main')
+
+
+async function testYachtRender_first():
+    # The dice haven't been rolled
+    view = {'dice': [], 'held': [], 'rolls': 3, 'rolling': true, 'card': {'ones': 3, 'yacht': 0}, 'bonus': 0, 'options': {}}
+    model = yachtRender(testPhone(view))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.dice', \
+        '  div.die.hidden "?"', \
+        '  div.die.hidden "?"', \
+        '  div.die.hidden "?"', \
+        '  div.die.hidden "?"', \
+        '  div.die.hidden "?"', \
+        'button.button.big @click "Roll!"', \
+        'div.categories', \
+        '  button.category.scored disabled=disabled', \
+        '    span.category-name "Ones"', \
+        '    span.points "3"', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Twos"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Threes"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Fours"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Fives"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Sixes"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "3 of a kind"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "4 of a kind"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Full house"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Sm. straight"', \
+        '    span.points', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Lg. straight"', \
+        '    span.points', \
+        '  button.category.scored disabled=disabled', \
+        '    span.category-name "Yacht!"', \
+        '    span.points "0"', \
+        '  button.category disabled=disabled', \
+        '    span.category-name "Chance"', \
+        '    span.points', \
+        '  div.category.scored', \
+        '    span.category-name "Bonus"', \
+        '    span.points "–"' \
+    ])
+    unittestDeepEqual(testUse(model), ['Roll! => move {"roll":true}'])
+endfunction
+unittestRunTest('testYachtRender_first')
+
+
+async function testYachtRender_roll():
+    options = {'twos': 4, 'threes': 0, 'chance': 17}
+    view = {'dice': [2, 2, 3, 4, 6], 'held': [0, 1], 'rolls': 1, 'rolling': true, 'card': {'ones': 3}, 'bonus': 35, 'options': options}
+    model = yachtRender(testPhone(view))
+    unittestDeepEqual(testUse(model), [ \
+        'click => move {"hold":0}', \
+        'click => move {"hold":1}', \
+        'click => move {"hold":2}', \
+        'click => move {"hold":3}', \
+        'click => move {"hold":4}', \
+        'Roll again => move {"roll":true}', \
+        'Twos 4 => move {"score":"twos"}', \
+        'Threes 0 => move {"score":"threes"}', \
+        'Chance 17 => move {"score":"chance"}' \
+    ])
+    unittestEqual(testFind(model, 'held') != null, true)
+    unittestDeepEqual(testOutline(arraySlice(objectGet(testFind(model, 'categories'), 'elem'), 0, 3)), [ \
+        'button.category.scored disabled=disabled', \
+        '  span.category-name "Ones"', \
+        '  span.points "3"', \
+        'button.category.good @click', \
+        '  span.category-name "Twos"', \
+        '  span.points "4"', \
+        'button.category @click', \
+        '  span.category-name "Threes"', \
+        '  span.points "0"' \
+    ])
+    unittestDeepEqual(testOutline(arrayGet(objectGet(testFind(model, 'categories'), 'elem'), 13)), [ \
+        'div.category.scored', \
+        '  span.category-name "Bonus"', \
+        '  span.points "35"' \
+    ])
+
+    # There are no more rolls
+    objectSet(view, 'rolls', 0)
+    unittestDeepEqual(testUse(yachtRender(testPhone(view))), [ \
+        'Twos 4 => move {"score":"twos"}', \
+        'Threes 0 => move {"score":"threes"}', \
+        'Chance 17 => move {"score":"chance"}' \
+    ])
+endfunction
+unittestRunTest('testYachtRender_roll')

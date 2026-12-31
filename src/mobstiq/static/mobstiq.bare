@@ -2,358 +2,818 @@
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
 include <args.bare>
-include <draw.bare>
-include <forms.bare>
-include <markdown.bare>
 include <qrcode.bare>
+include <url.bare>
+include 'ui.bare'
+
+# The games - each has a render function, "<name>Render", that gets a game object (see ui.bare) and returns its elements, for the
+# main screen (the game has no "seat") or for a player's phone
+include 'games/battleship.bare'
+include 'games/bingo.bare'
+include 'games/checkers.bare'
+include 'games/chess.bare'
+include 'games/crazyEights.bare'
+include 'games/derby.bare'
+include 'games/doodle.bare'
+include 'games/dots.bare'
+include 'games/echo.bare'
+include 'games/fibs.bare'
+include 'games/fourInARow.bare'
+include 'games/hiveMind.bare'
+include 'games/hotPotato.bare'
+include 'games/impostor.bare'
+include 'games/liarsDice.bare'
+include 'games/mancala.bare'
+include 'games/memory.bare'
+include 'games/mines.bare'
+include 'games/quickDraw.bare'
+include 'games/reversi.bare'
+include 'games/snakes.bare'
+include 'games/ticTacToe.bare'
+include 'games/trivia.bare'
+include 'games/twenty48.bare'
+include 'games/wordRace.bare'
+include 'games/yacht.bare'
 
 
-# The mobstiq application main entry point
-async function mobstiqMain():
-    args = argsParse(mobstiqArguments)
-    view = objectGet(args, 'view')
-    if view == 'control':
-        mobstiqControllerPage()
-    else: # view == 'main'
-        mobstiqMainPage()
-    endif
-endfunction
-
-
-# The mobstiq application URL arguments
+# The mobstiq application URL arguments - the view is "main" (e.g., a TV) or "control" (a player's phone)
 mobstiqArguments = argsValidate([ \
     {'name': 'view', 'default': 'main'} \
 ])
 
 
-# The main page
-async function mobstiqMainPage():
-    # Connection screen?
-    game = mobstiqMainConnect()
-    if !game:
+# The player ID's local storage key
+mobstiqPlayerIDKey = 'PlayerID'
+
+
+# How often to ask for the party's state when there's no game being played, in milliseconds
+mobstiqPollPeriod = 400
+
+
+# The number of times in a row that the back-end doesn't answer before the player is told
+mobstiqLostCount = 4
+
+
+#
+# The application
+#
+
+
+# The mobstiq application main entry point
+async function mobstiqMain():
+    args = argsParse(mobstiqArguments)
+    isPhone = objectGet(args, 'view') == 'control'
+    documentSetTitle('mobstiq')
+
+    # Get what doesn't change
+    responses = systemFetch(['getGameList', 'getServiceURL'])
+    if arrayIndexOf(responses, null) != -1:
+        elementModelRender(uiDiv('phone', uiDiv('page center', [uiDiv('huge', '🔌'), uiDiv('title', 'Looking for the party…')])))
+        windowSetTimeout(mobstiqMain, 2000)
         return
     endif
-
-    # Get the game player info
-    playerValidateRequests = []
-    for tmpID in objectGet(game, 'players'):
-        arrayPush(playerValidateRequests, {'url': 'playerValidate', 'body': jsonStringify({'id': tmpID})})
-    endfor
-    players = []
-    for playerText in systemFetch(playerValidateRequests):
-        arrayPush(players, jsonParse(playerText))
+    infos = {}
+    for info in objectGet(jsonParse(arrayGet(responses, 0)), 'games'):
+        objectSet(infos, objectGet(info, 'name'), info)
     endfor
 
-    # Run the game
-    mobstiqRunGame(null, players, game)
-endfunction
-
-
-# The main connect page
-async function mobstiqMainConnect():
-    # Game on?
-    gameResponse = jsonParse(systemFetch('gameState'))
-    game = objectGet(gameResponse, 'game')
-    if game && objectGet(game, 'current'):
-        return game
-    endif
-
-    # Compute the main controller URL
-    serviceURLResponse = jsonParse(systemFetch('getServiceURL'))
-    serviceURL = objectGet(serviceURLResponse, 'url')
-    url = serviceURL + "#var.vView='control'"
-
-    # Render the title
-    title = 'mobstiq'
-    documentSetTitle(title)
-    markdownPrint('# ' + markdownEscape(title), '', '**URL:** <' + url + '>')
-
-    # Render the URL QR code
-    size = 300
-    drawNew(size, size)
-    qrcodeDraw(url, 0, 0, size)
-    drawRender()
-
-    # Set the game state check timeout
-    windowSetTimeout(systemPartial(mobstiqRunGameTimeout, null), mobstiqRunGameTimeoutPeriod)
-endfunction
-
-
-# The game page
-async function mobstiqRunGame(playerSelf, players, game):
-    playerID = if(playerSelf, objectGet(playerSelf, 'id'))
-
-    # Set the window resize
-    windowSetResize(mobstiqMain)
-
-    # Set the game state check timeout
-    windowSetTimeout(systemPartial(mobstiqRunGameTimeout, game), mobstiqRunGameTimeoutPeriod)
-
-    # Create the game object
-    currentID = objectGet(game, 'current')
-    gameObj = { \
-        'self': playerSelf, \
-        'players': players, \
-        'game': game \
+    app = { \
+        'isPhone': isPhone, \
+        'playerID': if(isPhone, localStorageGet(mobstiqPlayerIDKey)), \
+        \
+        # A new player's avatar is a surprise, until they choose one
+        'avatar': arrayGet(mobstiqAvatars, mathFloor(mathRandom() * arrayLength(mobstiqAvatars))), \
+        'infos': infos, \
+        'url': objectGet(jsonParse(arrayGet(responses, 1)), 'url'), \
+        \
+        # The party's state, its tag and time, and the time it got here
+        'state': {'players': []}, \
+        'tag': null, \
+        'now': 0, \
+        'nowLocal': datetimeNow(), \
+        'lost': 0, \
+        \
+        # What was rendered last
+        'rendered': null, \
+        \
+        # The phone's open page, if any, and its data
+        'page': null, \
+        'pageData': null, \
+        \
+        # The game that "local" is for, and the last event that was played
+        'gameID': null, \
+        'local': {}, \
+        'eventID': 0, \
+        'isWaiting': false \
     }
-    if playerID:
-        objectSet(gameObj, 'stopFn', systemPartial(mobstiqRunGameStopFn, playerID))
+    if !isPhone:
+        voiceLoad()
     endif
-    if playerID && playerID == currentID:
-        objectSet(gameObj, 'updateFn', systemPartial(mobstiqRunGameUpdateFn, playerID))
+    mobstiqPoll(app)
+endfunction
+
+
+# Ask for the party's state
+async function mobstiqPoll(app):
+    query = {}
+    for name in ['playerID', 'tag']:
+        if objectGet(app, name) != null:
+            objectSet(query, if(name == 'playerID', 'id', name), objectGet(app, name))
+        endif
+    endfor
+    queryString = urlEncodeQueryString(query)
+    response = systemFetch('gameState' + if(queryString, '?' + queryString, ''))
+    objectSet(app, 'lost', if(response == null, objectGet(app, 'lost') + 1, 0))
+    mobstiqUpdate(app, response)
+endfunction
+
+
+# Update the application with an API's response, if any. Every event handler ends with this - the timer to ask for the state again
+# is lost otherwise.
+function mobstiqUpdate(app, response):
+    # The responses can arrive out of order. If there's no state, it hasn't changed.
+    stateResponse = if(response != null, jsonParse(response), {})
+    now = objectGet(stateResponse, 'now', 0)
+    if objectHas(stateResponse, 'state') && now >= objectGet(app, 'now'):
+        isFirst = objectGet(app, 'tag') == null
+        objectSet(app, 'state', objectGet(stateResponse, 'state'))
+        objectSet(app, 'tag', objectGet(stateResponse, 'tag'))
+        objectSet(app, 'now', now)
+        objectSet(app, 'nowLocal', datetimeNow())
+        mobstiqUpdateGame(app, objectGet(objectGet(app, 'state'), 'game'), isFirst)
     endif
 
-    # Call the game function
-    include 'gameInclude'
-    gameFn = systemGlobalGet(systemGlobalGet('mobstiqGameIncludeFunction'))
-    gameFn(gameObj)
+    mobstiqRender(app)
+    game = objectGet(objectGet(app, 'state'), 'game')
+    isPlay = game != null && objectGet(game, 'phase') == 'play'
+    windowSetTimeout(systemPartial(mobstiqPoll, app), if(isPlay, objectGet(game, 'poll'), mobstiqPollPeriod))
 endfunction
 
 
-# Game object update function
-async function mobstiqRunGameUpdateFn(playerID, state):
-    # Update the game state
-    systemFetch({'url': 'gameUpdate', 'body': jsonStringify({'id': playerID, 'state': state})})
-
-    # Re-render the application
-    mobstiqMain()
-endfunction
-
-
-# Game object stop function
-async function mobstiqRunGameStopFn(playerID):
-    # Stop the game
-    systemFetch({'url': 'gameStop', 'body': jsonStringify({'id': playerID})})
-
-    # Re-render the application
-    mobstiqMain()
-endfunction
-
-
-# The game state check timeout event handler
-async function mobstiqRunGameTimeout(game):
-    # Refresh if the game state has changed
-    gameResponse = jsonParse(systemFetch('gameState'))
-    if objectGet(gameResponse, 'game') != game:
-        mobstiqMain()
+# Update what's kept for the game, if there is one
+function mobstiqUpdateGame(app, game, isFirst):
+    # Another game?
+    gameID = if(game, objectGet(game, 'id'))
+    if gameID != objectGet(app, 'gameID'):
+        objectSet(app, 'gameID', gameID)
+        objectSet(app, 'local', {})
+        objectSet(app, 'page', null)
+        objectSet(app, 'eventID', 0)
+        objectSet(app, 'isWaiting', false)
+    endif
+    if game == null:
         return
     endif
 
-    # Set the game state check timeout
-    windowSetTimeout(systemPartial(mobstiqRunGameTimeout, game), mobstiqRunGameTimeoutPeriod)
+    # Let the player know when it's their turn
+    if objectHas(game, 'seat'):
+        isWaiting = jsonStringify(objectGet(game, 'waiting')) == '[' + objectGet(game, 'seat') + ']'
+        if isWaiting && !objectGet(app, 'isWaiting'):
+            windowPlaySound('blip')
+        endif
+        objectSet(app, 'isWaiting', isWaiting)
+    endif
+
+    # Play the main screen's new events, but not those from before the page was opened
+    events = objectGet(game, 'events')
+    if events:
+        for event in events:
+            if objectGet(event, 'id') > objectGet(app, 'eventID') && !isFirst:
+                if objectGet(event, 'sound') != null:
+                    windowPlaySound(objectGet(event, 'sound'))
+                endif
+                if objectGet(event, 'say') != null:
+                    voiceSay(objectGet(event, 'say'), 'sarah', 'happy')
+                endif
+            endif
+        endfor
+        objectSet(app, 'eventID', objectGet(arrayGet(events, arrayLength(events) - 1), 'id'))
+    endif
 endfunction
 
 
-# The game state check timeout duration, in milliseconds
-mobstiqRunGameTimeoutPeriod = 250
-
-
-# The controller page
-async function mobstiqControllerPage():
-    # Player setup?
-    playerSelf = mobstiqPlayerSetup()
-    if !playerSelf:
+# Render the page, if it changed
+function mobstiqRender(app):
+    rendered = mobstiqRenderKey(app)
+    if rendered == objectGet(app, 'rendered'):
         return
     endif
-
-    # Start game?
-    game = mobstiqStartGame(playerSelf)
-    if !game:
-        return
-    endif
-
-    # Add players?
-    players = mobstiqAddPlayers(playerSelf, game)
-    if !players:
-        return
-    endif
-
-    # Run the game
-    mobstiqRunGame(playerSelf, players, game)
+    objectSet(app, 'rendered', rendered)
+    elementModelRender(if(objectGet(app, 'isPhone'), mobstiqPhone(app), mobstiqMainScreen(app)))
 endfunction
 
 
-# The player setup page
-async function mobstiqPlayerSetup():
-    # Get the player ID from local storage
-    playerID = localStorageGet(mobstiqPlayerIDKey)
-    playerResponse = systemFetch({'url': 'playerValidate', 'body': jsonStringify({'id': playerID})})
-    if playerResponse:
-        playerSelf = jsonParse(playerResponse)
-        return playerSelf
+# Get the text that's different if the page is
+function mobstiqRenderKey(app):
+    state = objectGet(app, 'state')
+    game = objectGet(state, 'game')
+    page = objectGet(app, 'page')
+
+    # Rendering interrupts the player, so a phone only does it for what's on its page. Someone that's typing their name doesn't
+    # need to know about everyone else, and neither does someone that's playing.
+    if objectGet(app, 'isPhone') && (page == 'profile' || !objectHas(state, 'self')):
+        state = objectGet(state, 'self')
+    elif objectGet(app, 'isPhone') && page == null && game != null && objectHas(game, 'seat') && objectGet(game, 'phase') == 'play':
+        gameState = objectCopy(game)
+        for name in ['players', 'scores', 'waiting']:
+            objectDelete(gameState, name)
+        endfor
+        gone = []
+        for player in objectGet(game, 'players'):
+            arrayPush(gone, objectGet(player, 'gone', false))
+        endfor
+        state = [gameState, gone, uiIsWaiting({'moveFn': true, 'seat': objectGet(game, 'seat'), 'waiting': objectGet(game, 'waiting')})]
     endif
 
-    # Render the player setup title
-    title = 'Player Setup'
-    documentSetTitle(title)
-    markdownPrint('# ' + markdownEscape(title))
-
-    # Render the name input form
-    elementModelRender([ \
-        {'html': 'p', 'elem': {'html': 'b', 'elem': {'text': 'Player Name:'}}}, \
-        {'html': 'p', 'elem': formsTextElements(mobstiqPlayerNameID, '', 30, mobstiqPlayerSetupOnSubmit)}, \
-        {'html': 'p', 'elem': formsLinkButtonElements('Submit', mobstiqPlayerSetupOnSubmit)} \
+    return jsonStringify([ \
+        state, \
+        page, \
+        objectGet(app, 'pageData'), \
+        objectGet(app, 'local'), \
+        objectGet(app, 'lost') >= mobstiqLostCount, \
+        objectGet(app, 'isPhone') || voiceReady() \
     ])
 endfunction
 
 
-# The player setup page on-submit event handler
-async function mobstiqPlayerSetupOnSubmit():
-    # Register the player name and set the player ID in local storage
-    playerName = documentInputValue(mobstiqPlayerNameID)
-    playerResponse = systemFetch({'url': 'playerRegister', 'body': jsonStringify({'name': playerName})})
-    if playerResponse:
-        playerSelf = jsonParse(playerResponse)
-        playerID = objectGet(playerSelf, 'id')
+# Get the game object for a game's render function - see ui.bare
+function mobstiqGame(app):
+    gameState = objectGet(objectGet(app, 'state'), 'game')
+    game = objectCopy(gameState)
+    objectSet(game, 'info', objectGet(objectGet(app, 'infos'), objectGet(game, 'name')))
+    objectSet(game, 'now', objectGet(app, 'now') + (datetimeNow() - objectGet(app, 'nowLocal')))
+    objectSet(game, 'local', objectGet(app, 'local'))
+    objectSet(game, 'localFn', systemPartial(mobstiqOnLocal, app))
+    if objectGet(game, 'phase') == 'play' && mobstiqIsPlaying(game):
+        objectSet(game, 'moveFn', systemPartial(mobstiqOnMove, app))
+    endif
+    return game
+endfunction
+
+
+# Is the phone's player in the game?
+function mobstiqIsPlaying(game):
+    return objectHas(game, 'seat') && !objectGet(arrayGet(objectGet(game, 'players'), objectGet(game, 'seat')), 'gone')
+endfunction
+
+
+# Render the game
+function mobstiqRenderGame(game):
+    renderFn = systemGlobalGet(objectGet(game, 'name') + 'Render')
+    return renderFn(game)
+endfunction
+
+
+#
+# Event handlers
+#
+
+
+# Send a request for the player, and update the application with its response
+async function mobstiqOnRequest(app, url, args):
+    objectSet(app, 'page', null)
+    body = objectAssign({'id': objectGet(app, 'playerID')}, args)
+    mobstiqUpdate(app, systemFetch({'url': url, 'body': jsonStringify(body)}))
+endfunction
+
+
+# Make a move. The selected piece, or what's typed, was for this move.
+async function mobstiqOnMove(app, move):
+    objectDelete(objectGet(app, 'local'), 'selected')
+    objectDelete(objectGet(app, 'local'), 'typed')
+    objectDelete(objectGet(app, 'local'), 'asked')
+    mobstiqOnRequest(app, 'gameMove', {'move': move})
+endfunction
+
+
+# Ask for a hint. It takes the computer a moment to think of one.
+async function mobstiqOnHint(app):
+    objectSet(objectGet(app, 'local'), 'asked', true)
+    mobstiqOnRequest(app, 'gameHint', {})
+endfunction
+
+
+# Set what only this screen knows about the game
+function mobstiqOnLocal(app, name, value):
+    objectSet(objectGet(app, 'local'), name, value)
+    mobstiqUpdate(app, null)
+endfunction
+
+
+# Open a page on the phone - null closes it
+function mobstiqOnPage(app, page, data):
+    objectSet(app, 'page', page)
+    objectSet(app, 'pageData', data)
+    mobstiqUpdate(app, null)
+endfunction
+
+
+# Register the player, or change their name and avatar
+async function mobstiqOnRegister(app, isRegistered, avatar):
+    name = stringTrim(documentInputValue('name'))
+    if !name:
+        documentSetFocus('name')
+        mobstiqUpdate(app, null)
+        return
+    endif
+    if isRegistered:
+        mobstiqOnRequest(app, 'playerUpdate', {'name': name, 'avatar': avatar})
+        return
+    endif
+    response = systemFetch({'url': 'playerRegister', 'body': jsonStringify({'name': name, 'avatar': avatar})})
+    if response != null:
+        playerID = objectGet(jsonParse(response), 'id')
+        objectSet(app, 'playerID', playerID)
         localStorageSet(mobstiqPlayerIDKey, playerID)
     endif
-
-    # Re-render the application
-    mobstiqMain()
+    mobstiqPoll(app)
 endfunction
 
 
-# Player ID local storage key
-mobstiqPlayerIDKey = 'PlayerID'
+#
+# The main screen
+#
 
 
-# Player name text input ID
-mobstiqPlayerNameID = 'PlayerName'
-
-
-# The game start page
-async function mobstiqStartGame(playerSelf):
-    # Get the game state
-    gameResponse = jsonParse(systemFetch('gameState'))
-    game = objectGet(gameResponse, 'game')
-    if game:
-        return game
+# Render the main screen
+function mobstiqMainScreen(app):
+    game = objectGet(objectGet(app, 'state'), 'game')
+    if game == null:
+        elems = mobstiqMainLobby(app)
+    elif objectGet(game, 'phase') == 'setup':
+        elems = mobstiqMainSetup(app, mobstiqGame(app))
+    else:
+        elems = mobstiqMainGame(mobstiqGame(app))
     endif
-
-    # Render the player setup title
-    title = 'Select a Game'
-    documentSetTitle(title)
-    markdownPrint('# ' + markdownEscape(title))
-
-    # The player name
-    markdownPrint('', '**Player Name:** ' + markdownEscape(objectGet(playerSelf, 'name')))
-
-    # Render the list of games
-    gamesElements = []
-    gamesResponse = jsonParse(systemFetch('getGameList'))
-    for gameInfo in objectGet(gamesResponse, 'games'):
-        gameName = objectGet(gameInfo, 'name')
-        arrayPush(gamesElements, {'html': 'p', 'elem': formsLinkButtonElements(gameName, systemPartial(mobstiqStartGameOnStart, playerSelf, gameInfo))})
-    endfor
-    elementModelRender(gamesElements)
-
-    # Set the game state check timeout
-    windowSetTimeout(systemPartial(mobstiqRunGameTimeout, null), mobstiqRunGameTimeoutPeriod)
+    color = if(game != null, objectGet(objectGet(objectGet(app, 'infos'), objectGet(game, 'name')), 'color'), '#7c3aed')
+    return uiDiv('main', [ \
+        elems, \
+        if(voiceReady(), null, mobstiqMainSound()), \
+        if(objectGet(app, 'lost') >= mobstiqLostCount, uiDiv('lost', '🔌 The party has stopped. Is mobstiq still running?')) \
+    ], '--c: ' + color)
 endfunction
 
 
-# The game start page on-start event handler
-async function mobstiqStartGameOnStart(playerSelf, gameInfo):
-    playerID = objectGet(playerSelf, 'id')
-
-    # Setup the game
-    gameName = objectGet(gameInfo, 'name')
-    systemFetch({'url': 'gameSetup', 'body': jsonStringify({'id': playerID, 'name': gameName})})
-
-    # Re-render the application
-    mobstiqMain()
+# The button that lets the main screen make sounds, and fills the screen
+function mobstiqMainSound():
+    return { \
+        'html': 'button', \
+        'attr': {'class': 'button sound', 'data-fullscreen': '', 'type': 'button'}, \
+        'elem': [{'text': '🔊'}, uiSpan('sound-text', ' Click for sound and full screen')] \
+    }
 endfunction
 
 
-# The add players page
-async function mobstiqAddPlayers(playerSelf, game):
-    playerID = objectGet(playerSelf, 'id')
+# The QR code that opens the party on a phone - it's scaled to fit
+function mobstiqMainJoin(app):
+    size = 300
+    qrcode = qrcodeElements(objectGet(app, 'url'), size)
+    objectSet(objectGet(qrcode, 'attr'), 'viewBox', '0 0 ' + size + ' ' + size)
+    return uiDiv('join', [ \
+        uiDiv('qrcode', qrcode), \
+        uiDiv('join-text', 'Scan to play'), \
+        uiDiv('join-url', stringReplace(objectGet(app, 'url'), 'http://', '')) \
+    ])
+endfunction
 
-    # Get the current player info
-    playerRequests = []
-    playerIDs = objectGet(game, 'players')
-    playerCount = arrayLength(playerIDs)
-    for tmpID in playerIDs:
-        arrayPush(playerRequests, {'url': 'playerValidate', 'body': jsonStringify({'id': tmpID})})
-    endfor
-    players = []
-    for playerResponse in systemFetch(playerRequests):
-        arrayPush(players, jsonParse(playerResponse))
-    endfor
 
-    # Get the game state
-    if objectGet(game, 'current'):
-        return players
+# The main screen when there's no game
+function mobstiqMainLobby(app):
+    tiles = []
+    for name in objectKeys(objectGet(app, 'infos')):
+        info = objectGet(objectGet(app, 'infos'), name)
+        arrayPush(tiles, uiDiv( \
+            'tile', \
+            [uiSpan('tile-emoji', objectGet(info, 'emoji')), uiSpan('tile-title', objectGet(info, 'title'))], \
+            '--c: ' + objectGet(info, 'color') + '; --i: ' + arrayLength(tiles) \
+        ))
+    endfor
+    players = objectGet(objectGet(app, 'state'), 'players')
+    playerElems = []
+    for player, seat in players:
+        arrayPush(playerElems, uiPlayer({'players': players}, seat, 'pop', mobstiqWins(player)))
+    endfor
+    return uiDiv('lobby', [ \
+        uiDiv('lobby-left', [ \
+            uiDiv('logo', 'mobstiq'), \
+            mobstiqMainJoin(app), \
+            {'html': 'a', 'attr': {'class': 'here', 'href': "#var.vView='control'"}, 'elem': {'text': 'or play on this device'}} \
+        ]), \
+        uiDiv('lobby-right', [ \
+            uiDiv('heading', if(playerElems, 'Pick a game on your phone!', arrayLength(tiles) + ' games to play together')), \
+            uiDiv('players' + if(arrayLength(playerElems) > 8, ' many', ''), playerElems), \
+            uiDiv('tiles', tiles) \
+        ]) \
+    ])
+endfunction
+
+
+# The number of games that a player has won
+function mobstiqWins(player):
+    wins = objectGet(player, 'wins')
+    return if(wins, uiSpan('wins', '🏆 ' + wins))
+endfunction
+
+
+# The computer players' levels
+mobstiqLevels = {'easy': 'Easy', 'medium': 'Medium', 'hard': 'Hard'}
+
+
+# The number of games that a player has won - or, for a computer player, its level
+function mobstiqPlayerNote(player):
+    level = objectGet(player, 'computer')
+    return if(level, uiSpan('note', objectGet(mobstiqLevels, level)), mobstiqWins(player))
+endfunction
+
+
+# The main screen when a game is in setup
+function mobstiqMainSetup(app, game):
+    info = objectGet(game, 'info')
+    playerElems = []
+    for player, seat in objectGet(game, 'players'):
+        arrayPush(playerElems, uiPlayer(game, seat, 'pop', mobstiqPlayerNote(player)))
+    endfor
+    isShort = arrayLength(playerElems) < objectGet(info, 'minPlayers')
+    return uiDiv('lobby', [ \
+        uiDiv('lobby-left', [ \
+            uiDiv('huge bounce', objectGet(info, 'emoji')), \
+            uiDiv('title', objectGet(info, 'title')), \
+            mobstiqMainJoin(app) \
+        ]), \
+        uiDiv('lobby-right', [ \
+            uiDiv('heading', objectGet(info, 'description')), \
+            mobstiqRules(info), \
+            uiDiv('heading', mobstiqNeeds(game) + if(isShort && objectGet(info, 'computer'), ' - or play the computer', '')), \
+            uiDiv('players' + if(arrayLength(playerElems) > 8, ' many', ''), playerElems) \
+        ]) \
+    ])
+endfunction
+
+
+# A game's rules
+function mobstiqRules(info):
+    rules = []
+    for rule in objectGet(info, 'rules'):
+        arrayPush(rules, {'html': 'li', 'elem': {'text': rule}})
+    endfor
+    return {'html': 'ul', 'attr': {'class': 'rules'}, 'elem': rules}
+endfunction
+
+
+# Get what a game in setup needs
+function mobstiqNeeds(game):
+    info = objectGet(game, 'info')
+    count = arrayLength(objectGet(game, 'players'))
+    needs = objectGet(info, 'minPlayers') - count
+    if needs > 0:
+        return needs + ' more player' + if(needs == 1, '', 's') + ' needed'
     endif
+    return if(count == objectGet(info, 'maxPlayers'), 'Ready to start!', 'Ready to start - or wait for more players')
+endfunction
 
-    # Get the game info
-    gameInfo = null
-    gameName = objectGet(game, 'name')
-    gamesResponse = jsonParse(systemFetch('getGameList'))
-    for tmpInfo in objectGet(gamesResponse, 'games'):
-        tmpName = objectGet(tmpInfo, 'name')
-        if gameName == tmpName:
-            gameInfo = tmpInfo
-            break
+
+# Get the fewest people that can play a game - the computer can be the other players in some
+function mobstiqMinPeople(info):
+    return if(objectGet(info, 'computer'), 1, objectGet(info, 'minPlayers'))
+endfunction
+
+
+# Get the number of players that a game is for
+function mobstiqPlayerCount(info):
+    minPlayers = mobstiqMinPeople(info)
+    maxPlayers = objectGet(info, 'maxPlayers')
+    return if(minPlayers == maxPlayers, minPlayers, minPlayers + '-' + maxPlayers) + ' player' + if(maxPlayers == 1, '', 's')
+endfunction
+
+
+# The main screen when a game is being played, or is over
+function mobstiqMainGame(game):
+    info = objectGet(game, 'info')
+    isOver = objectGet(game, 'phase') == 'over'
+    header = uiDiv('header', [ \
+        uiSpan('header-title', objectGet(info, 'emoji') + ' ' + objectGet(info, 'title')), \
+        uiSpan('header-status', objectGet(game, 'status')) \
+    ])
+    return [ \
+        if(isOver, mobstiqResult(game), header), \
+        uiTimer(game), \
+        uiDiv('stage', mobstiqRenderGame(game)), \
+        mobstiqScores(game), \
+        if(isOver && objectGet(game, 'winners'), mobstiqConfetti()) \
+    ]
+endfunction
+
+
+# The players and their scores
+function mobstiqScores(game):
+    scores = objectGet(game, 'scores')
+    bonuses = objectGet(game, 'bonuses')
+    waiting = objectGet(game, 'waiting')
+    winners = objectGet(game, 'winners', [])
+    playerElems = []
+    for player, seat in objectGet(game, 'players'):
+        class = 'score' + \
+            if(arrayIndexOf(waiting, seat) != -1, ' waiting', '') + \
+            if(arrayIndexOf(winners, seat) != -1, ' winner', '') + \
+            if(objectGet(player, 'gone'), ' gone', if(objectGet(player, 'here'), '', ' away'))
+        arrayPush(playerElems, uiPlayer(game, seat, class, [ \
+            if(scores != null, uiSpan('points', arrayGet(scores, seat))), \
+            if(bonuses != null && arrayGet(bonuses, seat), uiSpan('bonus', '🐶 +' + arrayGet(bonuses, seat) + '%')) \
+        ]))
+    endfor
+    return uiDiv('scores' + if(arrayLength(playerElems) > 7, ' many', ''), playerElems)
+endfunction
+
+
+# Who won?
+function mobstiqResult(game):
+    winners = objectGet(game, 'winners')
+    count = arrayLength(objectGet(game, 'players'))
+    names = []
+    for seat in winners:
+        arrayPush(names, uiName(game, seat))
+    endfor
+    if count == 1:
+        title = if(winners, '🎉 Nice game, ' + uiName(game, 0) + '!', 'Game over!')
+    elif !winners:
+        title = 'Nobody wins!'
+    elif arrayLength(winners) == count:
+        title = "🤝 It's a tie!"
+    else:
+        title = '🏆 ' + arrayJoin(names, ' & ') + if(arrayLength(winners) == 1, ' wins!', ' win!')
+    endif
+    return uiDiv('result', [uiDiv('result-title', title), uiDiv('result-summary', objectGet(game, 'summary'))])
+endfunction
+
+
+# Confetti! The pieces only look like they're random.
+function mobstiqConfetti():
+    pieces = []
+    while arrayLength(pieces) < 80:
+        piece = arrayLength(pieces)
+        style = '--p: ' + uiColor(piece) + '; left: ' + ((piece * 37) % 100) + '%; animation-delay: -' + ((piece * 53) % 40) / 10 + \
+            's; animation-duration: ' + (3 + ((piece * 29) % 20) / 10) + 's'
+        arrayPush(pieces, uiDiv('confetti-piece', null, style))
+    endwhile
+    return uiDiv('confetti', pieces)
+endfunction
+
+
+#
+# The phone
+#
+
+
+# Render the phone
+function mobstiqPhone(app):
+    state = objectGet(app, 'state')
+    game = objectGet(state, 'game')
+    page = objectGet(app, 'page')
+    info = if(game != null, objectGet(objectGet(app, 'infos'), objectGet(game, 'name')))
+
+    # Which page?
+    if !objectHas(state, 'self') || page == 'profile':
+        elems = mobstiqPhoneProfile(app, objectGet(state, 'self'))
+    elif page == 'info' && game == null:
+        info = objectGet(app, 'pageData')
+        elems = mobstiqPhoneInfo(app, info)
+    elif game == null:
+        elems = mobstiqPhoneHome(app)
+    elif objectGet(game, 'phase') == 'setup':
+        elems = mobstiqPhoneSetup(app, mobstiqGame(app))
+    elif page == 'menu':
+        elems = mobstiqPhoneMenu(app, mobstiqGame(app))
+    else:
+        elems = mobstiqPhoneGame(app, mobstiqGame(app))
+    endif
+    return uiDiv('phone', [ \
+        elems, \
+        if(objectGet(app, 'lost') >= mobstiqLostCount, uiDiv('lost', '🔌 Lost the party. Still looking…')) \
+    ], '--c: ' + if(info != null, objectGet(info, 'color'), '#7c3aed'))
+endfunction
+
+
+mobstiqAvatars = [ \
+    '😀', '😎', '🥳', '🤪', '🤓', '🤠', '👽', '🤖', '👻', '💀', '🎃', '😈', '🐶', '🐱', '🦊', '🐻', '🐼', '🐸', \
+    '🐵', '🦄', '🐔', '🐧', '🦉', '🐙', '🦖', '🐝', '🐢', '🦈', '🍕', '🌮', '🍩', '🥑', '🌵', '🌈', '🔥', '🚀' \
+]
+
+
+# The page where a player chooses their name and avatar
+function mobstiqPhoneProfile(app, player):
+    avatar = objectGet(app, 'pageData')
+    if systemType(avatar) != 'string':
+        avatar = if( \
+            player != null, \
+            objectGet(player, 'avatar'), \
+            objectGet(app, 'avatar') \
+        )
+    endif
+    avatars = []
+    for other in mobstiqAvatars:
+        class = 'avatar-choice' + if(other == avatar, ' picked', '')
+        arrayPush(avatars, uiButton(class, other, systemPartial(mobstiqOnPage, app, objectGet(app, 'page'), other)))
+    endfor
+    onRegister = systemPartial(mobstiqOnRegister, app, player != null, avatar)
+    return uiDiv('page', [ \
+        if(player == null, uiDiv('logo', 'mobstiq')), \
+        uiDiv('heading', "What's your name?"), \
+        uiInput('name', if(player != null, objectGet(player, 'name')), 'Your name', 20, onRegister), \
+        uiDiv('heading', 'Pick a face'), \
+        uiDiv('avatar-choices', avatars), \
+        uiButton('button big', [avatar + ' ', if(player == null, 'Join the party!', "That's me!")], onRegister), \
+        if(player != null, uiButton('button plain', 'Cancel', systemPartial(mobstiqOnPage, app, null, null))) \
+    ])
+endfunction
+
+
+mobstiqGroups = ['Party', 'Action', 'Table', 'Puzzles', 'Classics']
+
+
+# The page where a player chooses a game - the ones that everyone here can play are first
+function mobstiqPhoneHome(app):
+    state = objectGet(app, 'state')
+    player = objectGet(state, 'self')
+    players = objectGet(state, 'players')
+    count = mathMax(1, arrayLength(players))
+    groups = []
+    for group in mobstiqGroups:
+        fits = []
+        others = []
+        for name in objectKeys(objectGet(app, 'infos')):
+            info = objectGet(objectGet(app, 'infos'), name)
+            if objectGet(info, 'group') == group:
+                isFit = mobstiqMinPeople(info) <= count && count <= objectGet(info, 'maxPlayers')
+                arrayPush(if(isFit, fits, others), uiButton( \
+                    'tile' + if(isFit, '', ' unfit'), \
+                    [ \
+                        uiSpan('tile-emoji', objectGet(info, 'emoji')), \
+                        uiSpan('tile-title', objectGet(info, 'title')), \
+                        uiSpan('tile-players', mobstiqPlayerCount(info)) \
+                    ], \
+                    systemPartial(mobstiqOnPage, app, 'info', info), \
+                    '--c: ' + objectGet(info, 'color') \
+                ))
+            endif
+        endfor
+        arrayPush(groups, uiDiv('heading', group), uiDiv('tiles', arrayExtend(fits, others)))
+    endfor
+
+    # There's only room for some of the players
+    seats = []
+    while arrayLength(seats) < mathMin(6, arrayLength(players)):
+        arrayPush(seats, arrayLength(seats))
+    endwhile
+    more = arrayLength(players) - arrayLength(seats)
+    return [ \
+        uiDiv('bar', [ \
+            uiButton('bar-self', [ \
+                uiSpan('avatar', objectGet(player, 'avatar'), '--p: #ffffff44'), \
+                uiSpan('player-name', objectGet(player, 'name')), \
+                mobstiqWins(player) \
+            ], systemPartial(mobstiqOnPage, app, 'profile', null)), \
+            uiAvatars({'players': players}, seats, 'small'), \
+            if(more, uiSpan('note', '+' + more)) \
+        ]), \
+        uiDiv('page', groups) \
+    ]
+endfunction
+
+
+# The page with a game's rules
+function mobstiqPhoneInfo(app, info):
+    return uiDiv('page', [ \
+        uiDiv('huge', objectGet(info, 'emoji')), \
+        uiDiv('title', objectGet(info, 'title')), \
+        uiDiv('subtitle', mobstiqPlayerCount(info)), \
+        uiDiv('heading', objectGet(info, 'description')), \
+        mobstiqRules(info), \
+        uiButton('button big', "Let's play!", systemPartial(mobstiqOnRequest, app, 'gameSetup', {'name': objectGet(info, 'name')})), \
+        uiButton('button plain', 'Back', systemPartial(mobstiqOnPage, app, null, null)) \
+    ])
+endfunction
+
+
+# The page when a game is in setup
+function mobstiqPhoneSetup(app, game):
+    info = objectGet(game, 'info')
+    count = arrayLength(objectGet(game, 'players'))
+    isFull = count >= objectGet(info, 'maxPlayers')
+    if objectHas(game, 'seat'):
+        isReady = count >= objectGet(info, 'minPlayers')
+        buttons = [ \
+            uiButton('button big', if(isReady, 'Start!', mobstiqNeeds(game)), if(isReady, systemPartial(mobstiqOnRequest, app, 'gameStart', {}))), \
+            uiButton('button plain', if(count == 1, 'Cancel', 'Leave'), systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {})) \
+        ]
+        if objectGet(info, 'computer') && !isFull:
+            levels = []
+            for level in ['easy', 'medium', 'hard']:
+                onLevel = systemPartial(mobstiqOnRequest, app, 'gameAddComputer', {'level': level})
+                arrayPush(levels, uiButton('button', objectGet(mobstiqLevels, level), onLevel))
+            endfor
+            computer = [uiDiv('heading', '🤖 Play the computer'), uiDiv('buttons', levels)]
+        endif
+    else:
+        buttons = [ \
+            uiButton('button big', if(isFull, 'The game is full', 'Join!'), if(isFull, null, systemPartial(mobstiqOnRequest, app, 'gameAddPlayer', {}))), \
+            uiButton('button plain', 'Play something else', systemPartial(mobstiqOnRequest, app, 'gameStop', {})) \
+        ]
+    endif
+    return uiDiv('page', [ \
+        uiDiv('huge', objectGet(info, 'emoji')), \
+        uiDiv('title', objectGet(info, 'title')), \
+        uiDiv('subtitle', objectGet(info, 'description')), \
+        uiDiv('heading', 'Players'), \
+        mobstiqPhonePlayers(app, game), \
+        computer, \
+        buttons, \
+        mobstiqRules(info) \
+    ])
+endfunction
+
+
+# The game's players. Any that are away can be removed, and so can a computer player before the game starts.
+function mobstiqPhonePlayers(app, game):
+    elems = []
+    isSetup = objectGet(game, 'phase') == 'setup'
+    for player, seat in objectGet(game, 'players'):
+        isGone = objectGet(player, 'gone')
+        isAway = !isGone && !objectGet(player, 'here')
+        remove = uiButton('button small', 'Remove', systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {'seat': seat}))
+        class = if(isGone, 'gone', if(isAway, 'away', ''))
+        if objectHas(player, 'computer'):
+            note = [mobstiqPlayerNote(player), if(isSetup, remove)]
+        else:
+            note = if(isAway, [uiSpan('note', 'away'), remove], if(isGone, uiSpan('note', 'left')))
+        endif
+        arrayPush(elems, uiPlayer(game, seat, class, note))
+    endfor
+    return uiDiv('players', elems)
+endfunction
+
+
+# The menu of the game that's being played
+function mobstiqPhoneMenu(app, game):
+    info = objectGet(game, 'info')
+    return uiDiv('page', [ \
+        uiDiv('title', objectGet(info, 'emoji') + ' ' + objectGet(info, 'title')), \
+        mobstiqRules(info), \
+        mobstiqPhonePlayers(app, game), \
+        uiButton('button big', 'Back to the game', systemPartial(mobstiqOnPage, app, null, null)), \
+        if(mobstiqIsPlaying(game), uiButton('button plain', 'Leave the game', systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {}))), \
+        uiButton('button plain', 'End the game for everyone', systemPartial(mobstiqOnRequest, app, 'gameStop', {})) \
+    ])
+endfunction
+
+
+# The button that asks for a hint, if the player is playing alone with the computer
+function mobstiqPhoneHint(app, game):
+    people = 0
+    computers = 0
+    for player in objectGet(game, 'players'):
+        if objectHas(player, 'computer'):
+            computers = computers + 1
+        elif !objectGet(player, 'gone'):
+            people = people + 1
         endif
     endfor
-    gameName = objectGet(gameInfo, 'name')
-    minPlayers = objectGet(gameInfo, 'minPlayers')
-    maxPlayers = objectGet(gameInfo, 'maxPlayers')
-
-    # Render the player setup title
-    title = gameName + ' Setup'
-    documentSetTitle(title)
-    markdownPrint('# ' + markdownEscape(title))
-
-    # The player name
-    markdownPrint('', '**Player Name:** ' + markdownEscape(objectGet(playerSelf, 'name')))
-
-    # The join-game link
-    if playerCount < maxPlayers && arrayIndexOf(playerIDs, playerID) == -1:
-        elementModelRender({'html': 'p', 'elem': formsLinkButtonElements('Join Game', systemPartial(mobstiqAddPlayersOnJoin, playerID))})
+    if people > 1 || !computers:
+        return null
     endif
-
-    # The stop-game link
-    if arrayIndexOf(playerIDs, playerID) != -1:
-        elementModelRender({'html': 'p', 'elem': formsLinkButtonElements('Stop Game', systemPartial(mobstiqRunGameStopFn, playerID))})
-    endif
-
-    # The start-game link
-    if playerCount >= minPlayers && arrayIndexOf(playerIDs, playerID) != -1:
-        elementModelRender({'html': 'p', 'elem': formsLinkButtonElements('Start Game', systemPartial(mobstiqAddPlayersOnStart, playerID))})
-    endif
-
-    # List the game players
-    markdownPrint('## Game Players')
-    if !players:
-        markdownPrint('', '*No players*')
-    else:
-        for player, ixPlayer in players:
-            markdownPrint('', (ixPlayer + 1) + '. ' + markdownEscape(objectGet(player, 'name')))
-        endfor
-    endif
-
-    # Set the game state check timeout
-    windowSetTimeout(systemPartial(mobstiqRunGameTimeout, game), mobstiqRunGameTimeoutPeriod)
+    isHint = objectHas(game, 'hint')
+    isAsked = uiLocal(game, 'asked')
+    return uiButton( \
+        'button small', \
+        if(isHint, '💡 Try what\'s glowing', if(isAsked, '💡 Thinking…', '💡 Hint')), \
+        if(uiIsWaiting(game) && !isHint && !isAsked, systemPartial(mobstiqOnHint, app)) \
+    )
 endfunction
 
 
-# The add players page on-join event handler
-async function mobstiqAddPlayersOnJoin(playerID):
-    # Add the player
-    systemFetch({'url': 'gameAddPlayer', 'body': jsonStringify({'id': playerID})})
-
-    # Re-render the application
-    mobstiqMain()
-endfunction
-
-
-# The add players page on-start event handler
-async function mobstiqAddPlayersOnStart(playerID):
-    # Add the player
-    systemFetch({'url': 'gameStart', 'body': jsonStringify({'id': playerID})})
-
-    # Re-render the application
-    mobstiqMain()
+# The page when a game is being played, or is over
+function mobstiqPhoneGame(app, game):
+    isOver = objectGet(game, 'phase') == 'over'
+    isPlaying = mobstiqIsPlaying(game)
+    if isOver:
+        buttons = uiDiv('over', [ \
+            mobstiqResult(game), \
+            uiDiv('buttons', [ \
+                uiButton('button', 'Play again', systemPartial(mobstiqOnRequest, app, 'gameAgain', {})), \
+                uiButton('button', 'New game', systemPartial(mobstiqOnRequest, app, 'gameStop', {})) \
+            ]) \
+        ])
+    endif
+    seat = objectGet(game, 'seat')
+    return [ \
+        uiDiv('bar', [ \
+            if(isPlaying, uiAvatar(game, seat), uiSpan('note', if(seat != null, 'You left', 'Watching'))), \
+            uiSpan('bar-status', if(isOver, 'Game over!', objectGet(game, 'status'))), \
+            uiButton('bar-menu', '☰', if(isOver, null, systemPartial(mobstiqOnPage, app, 'menu', null))) \
+        ]), \
+        uiTimer(game), \
+        buttons, \
+        uiDiv('stage' + if(uiIsWaiting(game), ' waiting', ''), mobstiqRenderGame(game)), \
+        if(isPlaying && !isOver, mobstiqPhoneHint(app, game)), \
+        if(isOver || !isPlaying, mobstiqScores(game)) \
+    ]
 endfunction

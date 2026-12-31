@@ -1,76 +1,47 @@
 # Licensed under the MIT License
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
-include <draw.bare>
-include <forms.bare>
+include '../ui.bare'
 
 
-# Checkers
-function checkersMain(gameObj):
-    playerSelf = objectGet(gameObj, 'self')
-    players = objectGet(gameObj, 'players')
-    game = objectGet(gameObj, 'game')
-    updateFn = objectGet(gameObj, 'updateFn')
-    stopFn = objectGet(gameObj, 'stopFn')
+# Render checkers. Each player's pieces start at the bottom of their phone. The player taps a piece, then where it goes.
+function checkersRender(game):
+    view = objectGet(game, 'view')
+    pieces = objectGet(view, 'cells')
+    moves = objectGet(view, 'moves')
+    last = objectGet(view, 'last')
+    isFlipped = objectGet(game, 'seat') == 1
 
-    # Render the title
-    title = 'Checkers'
-    documentSetTitle(title)
-    markdownPrint('# ' + markdownEscape(title))
+    # A piece that's jumping must keep going
+    jumper = objectGet(view, 'jumper')
+    selected = if(jumper != null, jumper, uiLocal(game, 'selected'))
+    targets = objectGet(moves, '' + selected, [])
 
-    # Render the player legend
-    player1 = arrayGet(players, 0)
-    player2 = arrayGet(players, 1)
-    playerID1 = objectGet(player1, 'id')
-    playerID2 = objectGet(player2, 'id')
-    currentID = objectGet(game, 'current')
-    selfID = if(playerSelf, objectGet(playerSelf, 'id'))
-    isSelfPlayer1 = selfID == playerID1
-    markdownPrint('', '**Player 1:** ' + markdownEscape(objectGet(player1, 'name')) + if(currentID == playerID1, ' (current)', ''))
-    markdownPrint('', '**Player 2:** ' + markdownEscape(objectGet(player2, 'name')) + if(currentID == playerID2, ' (current)', ''))
-    if playerSelf:
-        markdownPrint('', 'You are ' + objectGet(playerSelf, 'name') + '.')
-    endif
-
-    # Get the game state
-    state = objectGet(game, 'state')
-    if state == null:
-        state = {}
-    endif
-    ixWinner = objectGet(state, 'winnerIndex')
-    winner = if(ixWinner != null, arrayGet(players, ixWinner))
-    isDraw = objectGet(state, 'isDraw', false)
-    if winner:
-        markdownPrint('', 'The winner is **' + markdownEscape(objectGet(winner, 'name')) + '**!')
-    elif isDraw:
-        markdownPrint('', "It's a draw!")
-    endif
-
-    # Render the board
-    fontSize = documentFontSize()
-    size = mathMin(windowHeight() - 16 * fontSize, windowWidth() - 3 * fontSize)
-    sepSize = 0.02 * size
-    drawNew(size, size)
-    drawStyle('none', 0, 'white')
-    drawRect(0, 0, size, size)
-    drawStyle('black', sepSize, 'none')
-    drawMove(0, 0)
-    drawLine(size, size)
-    drawRender()
-
-    # Stop game link
-    if stopFn:
-        elementModelRender({'html': 'p', 'elem': formsLinkButtonElements('Stop Game', stopFn)})
-    endif
-
-    # Restart link
-    if updateFn && (winner || isDraw):
-        elementModelRender({'html': 'p', 'elem': formsLinkButtonElements('Restart Game', systemPartial(checkersOnRestart, updateFn))})
-    endif
-endfunction
-
-
-async function checkersOnRestart(updateFn):
-    # Update the game state
-    updateFn({})
+    cells = []
+    while arrayLength(cells) < 64:
+        index = arrayLength(cells)
+        cell = if(isFlipped, 63 - index, index)
+        piece = arrayGet(pieces, cell)
+        isDark = (mathFloor(cell / 8) + cell) % 2 == 1
+        isTarget = arrayIndexOf(targets, cell) != -1
+        canMove = objectHas(moves, '' + cell)
+        if isTarget:
+            onClick = uiMove(game, {'from': selected, 'to': cell})
+        else:
+            onClick = if(canMove, uiSetLocal(game, 'selected', cell))
+        endif
+        elem = null
+        if piece != null:
+            class = 'disc' + if(canMove, ' can', '') + if(cell == selected, ' selected', '')
+            elem = uiSpan(class, if(piece >= 2, '♛'), '--p: ' + uiColor(piece % 2))
+        elif isTarget:
+            elem = uiSpan('hint', null, '--p: ' + uiColor(objectGet(game, 'seat')))
+        endif
+        class = if(isDark, 'dark', 'light') + \
+            if(last != null && arrayIndexOf(last, cell) != -1, ' last', '') + \
+            uiAdvice(game, 'from', cell) + \
+            uiAdvice(game, 'to', cell)
+        arrayPush(cells, uiCell(class, elem, onClick))
+    endwhile
+    return uiBoard('checkers', 8, cells)
 endfunction

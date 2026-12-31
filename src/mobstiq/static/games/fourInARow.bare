@@ -1,0 +1,24 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Four in a Row - tapping anywhere in a column drops a disc in it
+function fourInARowRender(game):
+    view = objectGet(game, 'view')
+    isTurn = uiIsWaiting(game)
+    discs = objectGet(view, 'cells')
+    cells = []
+    for seat, cell in discs:
+        column = cell % 7
+        class = 'disc' + \
+            if(seat == null, ' empty', '') + \
+            if(cell == objectGet(view, 'last'), ' drop', '') + \
+            if(arrayIndexOf(objectGet(view, 'line'), cell) != -1, ' flash', '')
+        onClick = if(isTurn && arrayGet(discs, column) == null, uiMove(game, {'column': column}))
+        style = '--row: ' + mathFloor(cell / 7) + if(seat != null, '; --p: ' + uiColor(seat), '')
+        arrayPush(cells, uiCell('hole' + uiAdvice(game, 'column', column), uiSpan(class, null, style), onClick))
+    endfor
+    return uiBoard('fourInARow', 7, cells)
+endfunction

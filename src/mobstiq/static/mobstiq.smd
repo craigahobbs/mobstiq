@@ -2,20 +2,38 @@
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
 
-group
+group "mobstiq"
 
 
-# The GameInfo struct for the list of games
+# A player identifier. It's a secret - it's how a player's phone says who it is.
+typedef string(len > 0) PlayerID
+
+
+# A player's name
+typedef string(len > 0, len <= 20) PlayerName
+
+
+# A player's avatar emoji
+typedef string(len > 0, len <= 16) PlayerAvatar
+
+
+# A game that can be played
 struct GameInfo
 
-    # The game's name
+    # The game's name. It's also the name of the game's BareScript file, and the prefix of the game's render function.
     string name
 
-    # The game's include file name
-    string include
+    # The game's title
+    string title
 
-    # The game's function name
-    string function
+    # The game's emoji
+    string emoji
+
+    # The game's color (e.g., "#ff0000")
+    string color
+
+    # The game's group
+    GameGroup group
 
     # The minimum number of players
     int(> 0) minPlayers
@@ -23,58 +41,189 @@ struct GameInfo
     # The maximum number of players
     int(> 0) maxPlayers
 
+    # True if the computer can be one of the players
+    optional bool computer
 
-# A list of GameInfo's
-typedef GameInfo[] GameInfos
+    # The game's one-line description
+    string description
+
+    # The game's rules
+    string[len > 0] rules
 
 
-# A player identifier
-typedef string(len > 0) PlayerID
+# A group of games
+enum GameGroup
+    Party
+    Action
+    Table
+    Classics
+    Puzzles
 
 
-# The currently running game
-struct CurrentGame
+# A computer player's level
+enum ComputerLevel
+    easy
+    medium
+    hard
 
-    # The game name
+
+# What everyone can know about a player
+struct PlayerState
+
+    # The player's name
     string name
 
-    # The player IDs in play-order
-    PlayerID[] players
+    # The player's avatar emoji
+    string avatar
 
-    # The current player - if set, the game is started
-    optional PlayerID current
+    # The number of games that the player has won
+    int(>= 0) wins
 
-    # The game state
-    optional any{} state
+    # True if the player's phone is on the party's page
+    bool here
+
+    # True if the player left the game (only for a game's players)
+    optional bool gone
+
+    # The computer player's level, if it's a computer player (only for a game's players)
+    optional ComputerLevel computer
 
 
-# A game player
-struct Player
+# The state of the party, for a player's phone or the main screen
+struct PartyState
 
-    # The player ID
-    PlayerID id
+    # The players that are here
+    PlayerState[] players
 
-    # The player's name (e.g. "King Myron of the Evil Geeks")
+    # The player whose phone it is
+    optional PlayerState self
+
+    # The game, if any
+    optional GameState game
+
+
+# The phase of a game
+enum GamePhase
+
+    # Waiting for players to join
+    setup
+
+    # The game is being played
+    play
+
+    # The game is over
+    over
+
+
+# The state of the game, for a player's phone or the main screen. Players are identified by their seat - their index in the
+# game's players.
+struct GameState
+
+    # The game's identifier - it's different for each game that's played
+    int id
+
+    # The game's name
     string name
 
+    # The game's phase
+    GamePhase phase
 
-group "mobstiq JSON"
+    # The game's players, by seat
+    PlayerState[] players
+
+    # The seat of the player whose phone it is, if they're in the game
+    optional int(>= 0) seat
+
+    # How often to ask for the game's state, in milliseconds
+    optional int(> 0) poll
+
+    # What the screen shows - it's different for each game
+    optional any{} view
+
+    # The seats of the players that the game is waiting on
+    optional int[] waiting
+
+    # The one-line message at the top of the screen
+    optional string status
+
+    # The move that the player asked for a hint about - it's what they'd do if they were the best computer player
+    optional any{} hint
+
+    # The players' scores, by seat, if the game has scores
+    optional int[] scores
+
+    # The players' underdog bonuses, by seat, in percent, if there are any. They're added to the scores when the game is over.
+    optional int[] bonuses
+
+    # The seats of the winners, if the game is over
+    optional int[] winners
+
+    # What happened, if the game is over
+    optional string(nullable) summary
+
+    # The time when the timer runs out, in milliseconds since the epoch, if there's a timer
+    optional int deadline
+
+    # The time that the timer started with, in milliseconds
+    optional int duration
+
+    # The last sounds and spoken lines, only for the main screen
+    optional GameEvent[] events
 
 
-# The mobstiq config file format
+# A sound and a spoken line
+struct GameEvent
+
+    # The event's identifier - each event's is greater than the last
+    int id
+
+    # The sound's name
+    string(nullable) sound
+
+    # What's said
+    string(nullable) say
+
+
+# The response of the APIs that return the party's state
+struct StateResponse
+
+    # The current time, in milliseconds since the epoch
+    int now
+
+    # The state's tag
+    string tag
+
+    # The state - it's not set if the request's tag is the state's
+    optional PartyState state
+
+
+# The configuration file
 struct MobstiqConfig
 
-    # The map of player ID to registered players
+    # The map of player ID to player
     Player{} players
 
-    # The current game
-    optional CurrentGame game
+
+# A registered player
+struct Player
+
+    # The player's ID
+    PlayerID id
+
+    # The player's name
+    string name
+
+    # The player's avatar emoji
+    string avatar
+
+    # The number of games that the player has won
+    int(>= 0) wins
 
 
 group "mobstiq API"
 
 
-# Get the mobstiq service URL
+# Get the URL that players open on their phones
 action getServiceURL
     urls
         GET
@@ -84,7 +233,7 @@ action getServiceURL
         string url
 
 
-# Get the list of games
+# Get the games that can be played
 action getGameList
     urls
         GET
@@ -94,47 +243,64 @@ action getGameList
         GameInfo[] games
 
 
-# Register a player for control
+# Get the state of the party
+action gameState
+    urls
+        GET
+
+    query
+        # The player ID, for a player's phone. If it's not a registered player's, the state has no "self".
+        optional PlayerID id
+
+        # The tag of the state that the screen has
+        optional string tag
+
+    output (StateResponse)
+
+
+# Register a player. A player that uses the name of someone that's been away is that player.
 action playerRegister
     urls
         POST
 
     input
-        # The new player's name
-        string name
+        # The player's name - if another player has it, a number is added
+        PlayerName name
 
-    output (Player)
+        # The player's avatar emoji
+        PlayerAvatar avatar
+
+    output
+        # The new player's ID
+        PlayerID id
 
     errors
-        NameInUse
+        InvalidName
 
 
-# Validate a player ID
-action playerValidate
+# Change a player's name and avatar
+action playerUpdate
     urls
         POST
 
     input
-        # The player ID to validate
+        # The player ID
         PlayerID id
 
-    output (Player)
+        # The player's name - if another player has it, a number is added
+        PlayerName name
+
+        # The player's avatar emoji
+        PlayerAvatar avatar
+
+    output (StateResponse)
 
     errors
+        InvalidName
         InvalidPlayer
 
 
-# Get the current game state
-action gameState
-    urls
-        GET
-
-    output
-        # The current game state (if any)
-        optional CurrentGame game
-
-
-# Create a new game and begin setup
+# Set up a game. The player is its first player.
 action gameSetup
     urls
         POST
@@ -143,16 +309,18 @@ action gameSetup
         # The player ID
         PlayerID id
 
-        # The game name
+        # The game's name
         string name
 
+    output (StateResponse)
+
     errors
-        InUse
-        InvalidName
+        GameInUse
+        InvalidGame
         InvalidPlayer
 
 
-# Add a player to a game in setup
+# Join the game in setup
 action gameAddPlayer
     urls
         POST
@@ -161,13 +329,36 @@ action gameAddPlayer
         # The player ID
         PlayerID id
 
+    output (StateResponse)
+
     errors
         InvalidPlayer
         NotInSetup
         TooManyPlayers
 
 
-# Remove a player from a game in setup
+# Add a computer player to the game in setup
+action gameAddComputer
+    urls
+        POST
+
+    input
+        # The player ID
+        PlayerID id
+
+        # The computer player's level
+        ComputerLevel level
+
+    output (StateResponse)
+
+    errors
+        InvalidPlayer
+        NoComputer
+        NotInSetup
+        TooManyPlayers
+
+
+# Leave the game, or remove a player that's away - or a computer player - from it
 action gameRemovePlayer
     urls
         POST
@@ -176,12 +367,17 @@ action gameRemovePlayer
         # The player ID
         PlayerID id
 
+        # The seat of the player to remove - the default is the player themself
+        optional int(>= 0) seat
+
+    output (StateResponse)
+
     errors
         InvalidPlayer
-        NotInSetup
+        InvalidSeat
 
 
-# Start a game in setup
+# Start the game in setup
 action gameStart
     urls
         POST
@@ -190,14 +386,16 @@ action gameStart
         # The player ID
         PlayerID id
 
+    output (StateResponse)
+
     errors
         InvalidPlayer
         NotInSetup
         TooFewPlayers
 
 
-# Update the current game state
-action gameUpdate
+# Make a move
+action gameMove
     urls
         POST
 
@@ -205,15 +403,50 @@ action gameUpdate
         # The player ID
         PlayerID id
 
-        # The updated game state
-        any{} state
+        # The move - it's different for each game
+        any{} move
+
+    output (StateResponse)
 
     errors
-        InvalidPlayer
+        InvalidMove
         NotInPlay
 
 
-# Stop the current game
+# Ask for a hint. It's only for a player that's playing alone with the computer, when it's their turn. It takes a moment to think of,
+# so it's in the game's state later.
+action gameHint
+    urls
+        POST
+
+    input
+        # The player ID
+        PlayerID id
+
+    output (StateResponse)
+
+    errors
+        NoHint
+        NotInPlay
+
+
+# Set up the same game again, once it's over
+action gameAgain
+    urls
+        POST
+
+    input
+        # The player ID
+        PlayerID id
+
+    output (StateResponse)
+
+    errors
+        InvalidPlayer
+        NotOver
+
+
+# Stop the game
 action gameStop
     urls
         POST
@@ -222,16 +455,7 @@ action gameStop
         # The player ID
         PlayerID id
 
+    output (StateResponse)
+
     errors
         InvalidPlayer
-        NotInPlay
-
-
-# Get a BareScript script that includes the current game and sets the game's function name in the
-# `mobstiqGameIncludeFunction` global variable.
-action gameInclude
-    urls
-        GET
-
-    errors
-        NotInPlay

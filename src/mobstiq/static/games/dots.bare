@@ -1,0 +1,61 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Dots and Boxes - the dots are 100 apart
+function dotsRender(game):
+    view = objectGet(game, 'view')
+    edges = objectGet(view, 'edges')
+    isTurn = uiIsWaiting(game)
+    shapes = []
+
+    # The boxes
+    for seat, box in objectGet(view, 'boxes'):
+        if seat != null:
+            x = 50 + 100 * (box % 5)
+            y = 50 + 100 * mathFloor(box / 5)
+            arrayPush(shapes, uiShape('rect', {'x': x, 'y': y, 'width': 100, 'height': 100, 'fill': uiColor(seat), 'opacity': 0.45}))
+            avatar = objectGet(arrayGet(objectGet(game, 'players'), seat), 'avatar')
+            arrayPush(shapes, uiShape('text', {'x': x + 50, 'y': y + 54, 'class': 'dots-owner'}, avatar))
+        endif
+    endfor
+
+    # The edges - the horizontal ones, then the vertical ones
+    for seat, edge in edges:
+        isAcross = edge < 30
+        index = if(isAcross, edge, edge - 30)
+        columns = if(isAcross, 5, 6)
+        x = 50 + 100 * (index % columns)
+        y = 50 + 100 * mathFloor(index / columns)
+        line = {'x1': x, 'y1': y, 'x2': if(isAcross, x + 100, x), 'y2': if(isAcross, y, y + 100)}
+        onClick = if(isTurn && seat == null, uiMove(game, {'edge': edge}))
+        class = if(seat == null, 'edge', if(edge == objectGet(view, 'last'), 'edge drawn last', 'edge drawn'))
+        class = class + uiAdvice(game, 'edge', edge)
+        arrayPush(shapes, uiShape('line', objectAssign({'class': class, 'stroke': if(seat != null, uiColor(seat), '#ffffff')}, line)))
+        if onClick:
+            # A finger is wider than a line
+            touch = {'class': 'touch', 'points': dotsTouch(x, y, isAcross)}
+            arrayPush(shapes, uiShape('polygon', touch, null, onClick))
+        endif
+    endfor
+
+    # The dots
+    dot = 0
+    while dot < 36:
+        attr = {'class': 'dot', 'cx': 50 + 100 * (dot % 6), 'cy': 50 + 100 * mathFloor(dot / 6), 'r': 10}
+        arrayPush(shapes, uiShape('circle', attr))
+        dot = dot + 1
+    endwhile
+    return uiSvg('dots', 600, 600, shapes)
+endfunction
+
+
+# Get the points of the diamond around an edge that's closer to it than any other edge
+function dotsTouch(x, y, isAcross):
+    if isAcross:
+        return arrayJoin([x, y, x + 50, y - 50, x + 100, y, x + 50, y + 50], ' ')
+    endif
+    return arrayJoin([x, y, x + 50, y + 50, x, y + 100, x - 50, y + 50], ' ')
+endfunction

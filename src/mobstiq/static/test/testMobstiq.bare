@@ -1,12 +1,1194 @@
 # Licensed under the MIT License
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
+include <qrcode.bare>
 include <unittest.bare>
-
+include <unittestMock.bare>
 include '../mobstiq.bare'
+include 'testHelpers.bare'
 
 
-async function testMobstiq():
-    unittestEqual(1 + 1, 2)
+#
+# Test helpers
+#
+
+
+# The games
+testInfos = { \
+    'mines': { \
+        'name': 'mines', 'title': 'Minefield', 'emoji': '💣', 'color': '#0ea5e9', 'group': 'Puzzles', \
+        'description': 'Dig!', 'rules': ['Dig up the field.', 'Flag the mines.'], 'minPlayers': 1, 'maxPlayers': 8 \
+    }, \
+    'ticTacToe': { \
+        'name': 'ticTacToe', 'title': 'Tic Tac Toe', 'emoji': '⭕', 'color': '#ec4899', 'group': 'Classics', \
+        'description': 'Three in a row', 'rules': ['Get three in a row.'], 'minPlayers': 2, 'maxPlayers': 2, \
+        'computer': true \
+    } \
+}
+
+
+# The players
+testAnn = {'name': 'Ann', 'avatar': '🦊', 'here': true, 'wins': 2}
+testBob = {'name': 'Bob', 'avatar': '🐸', 'here': true, 'wins': 0}
+testComputer = {'name': 'Computer', 'avatar': '🤖', 'here': true, 'wins': 0, 'computer': 'hard'}
+
+
+# Get a game's players - one is away, and one left
+function testAway():
+    return [ \
+        {'name': 'Ann', 'avatar': '🦊', 'here': true, 'gone': false}, \
+        {'name': 'Bob', 'avatar': '🐸', 'here': false, 'gone': false}, \
+        {'name': 'Cat', 'avatar': '🐱', 'here': false, 'gone': true} \
+    ]
 endfunction
-unittestRunTest('testMobstiq')
+
+
+# Create a main screen's application, with a state
+function testApp(state, members):
+    app = { \
+        'isPhone': false, 'playerID': null, 'avatar': '🚀', 'infos': testInfos, 'url': 'http://10.0.0.2:8080/play', \
+        'state': state, 'tag': 'T1', 'now': 1000, 'nowLocal': datetimeNow(), 'lost': 0, 'rendered': null, \
+        'page': null, 'pageData': null, 'gameID': null, 'local': {}, 'eventID': 0, 'isWaiting': false \
+    }
+    return if(members != null, objectAssign(app, members), app)
+endfunction
+
+
+# Create a phone's application, with a state
+function testPhoneApp(state, members):
+    app = testApp(state, {'isPhone': true, 'playerID': 'ID1'})
+    return if(members != null, objectAssign(app, members), app)
+endfunction
+
+
+# Create a Tic Tac Toe game's state
+function testState(phase, members):
+    game = { \
+        'id': 1, 'name': 'ticTacToe', 'phase': phase, 'poll': 250, \
+        'players': [objectAssign({'gone': false}, testAnn), objectAssign({'gone': false}, testBob)], \
+        'waiting': [0], 'status': 'Your turn!', 'scores': [1, 0], \
+        'view': {'cells': [0, 1, null, null, null, null, null, null, null], 'line': []} \
+    }
+
+    # A game that's in setup doesn't have a view yet
+    if phase == 'setup':
+        for name in ['poll', 'scores', 'status', 'view', 'waiting']:
+            objectDelete(game, name)
+        endfor
+    endif
+    return {'players': [testAnn, testBob], 'self': testAnn, 'game': if(members != null, objectAssign(game, members), game)}
+endfunction
+
+
+# Get the response with a state
+function testResponse(tag, now, state):
+    return jsonStringify({'tag': tag, 'now': now, 'state': state})
+endfunction
+
+
+# Mock everything, and a small QR code
+function testMockApp(data):
+    testMockAll(data)
+    unittestMockOne('qrcodeElements', testQRCode)
+endfunction
+
+
+function testQRCode(message, size):
+    return {'svg': 'svg', 'attr': {'width': size, 'height': size}, 'elem': {'text': message}}
+endfunction
+
+
+# Get what a page did, but for what it rendered
+function testCalls():
+    calls = []
+    for call in unittestMockEnd():
+        isRender = arrayGet(call, 0) == 'elementModelRender'
+        arrayPush(calls, arrayGet(call, 0) + if(isRender, '', ' ' + jsonStringify(arrayGet(call, 1))))
+    endfor
+    return calls
+endfunction
+
+
+# Get the outline of the only thing that a page rendered
+function testRendered():
+    for call in unittestMockEnd():
+        if arrayGet(call, 0) == 'elementModelRender':
+            outline = testOutline(arrayGet(arrayGet(call, 1), 0))
+        endif
+    endfor
+    return outline
+endfunction
+
+
+# Use each of a page's controls, each time from the start, and get what each did - its request, and the page it opened
+async function testUsePage(createApp, data):
+    results = []
+    count = arrayLength(testControls(mobstiqPhone(createApp())))
+    while arrayLength(results) < count:
+        app = createApp()
+        control = arrayGet(testControls(mobstiqPhone(app)), arrayLength(results))
+        handler = arrayGet(control, 1)
+        testMockAll(data)
+        handler()
+        calls = unittestMockEnd()
+        effects = []
+        for call in calls:
+            if arrayGet(call, 0) == 'systemFetch':
+                request = arrayGet(arrayGet(call, 1), 0)
+                arrayPush(effects, if(systemType(request) == 'object', objectGet(request, 'url') + ' ' + objectGet(request, 'body'), request))
+            endif
+        endfor
+        arrayPush(effects, 'page ' + objectGet(app, 'page'))
+        arrayPush(results, arrayGet(control, 0) + ' => ' + arrayJoin(effects, ', '))
+
+        # Every event handler has to set the timer
+        unittestEqual(arrayGet(arrayGet(calls, arrayLength(calls) - 1), 0), 'windowSetTimeout')
+    endwhile
+    return results
+endfunction
+
+
+#
+# The application
+#
+
+
+async function testMobstiqMain():
+    testMockApp({'systemFetch': { \
+        'getGameList': jsonStringify({'games': [objectGet(testInfos, 'ticTacToe'), objectGet(testInfos, 'mines')]}), \
+        'getServiceURL': jsonStringify({'url': 'http://10.0.0.2:8080/play'}), \
+        'gameState': testResponse('T1', 1000, {'players': []}) \
+    }})
+    mobstiqMain()
+    unittestDeepEqual(testCalls(), [ \
+        'documentSetTitle ["mobstiq"]', \
+        'systemFetch [["getGameList","getServiceURL"]]', \
+        'voiceLoad []', \
+        'systemFetch ["gameState"]', \
+        'elementModelRender', \
+        'windowSetTimeout ["<function>",400]' \
+    ])
+endfunction
+unittestRunTest('testMobstiqMain')
+
+
+async function testMobstiqMain_phone():
+    systemGlobalSet('vView', 'control')
+    testMockApp({'systemFetch': { \
+        'getGameList': jsonStringify({'games': [objectGet(testInfos, 'mines')]}), \
+        'getServiceURL': jsonStringify({'url': 'http://10.0.0.2:8080/play'}), \
+        'gameState?id=ID1': testResponse('T1', 1000, {'players': [testAnn], 'self': testAnn}) \
+    }})
+    localStorageSet('PlayerID', 'ID1')
+    mobstiqMain()
+    unittestDeepEqual(testCalls(), [ \
+        'localStorageSet ["PlayerID","ID1"]', \
+        'documentSetTitle ["mobstiq"]', \
+        'systemFetch [["getGameList","getServiceURL"]]', \
+        'systemFetch ["gameState?id=ID1"]', \
+        'elementModelRender', \
+        'windowSetTimeout ["<function>",400]' \
+    ])
+
+    # A new player's avatar is a surprise
+    testMockApp({'systemFetch': { \
+        'getGameList': jsonStringify({'games': [objectGet(testInfos, 'mines')]}), \
+        'getServiceURL': jsonStringify({'url': 'http://10.0.0.2:8080/play'}), \
+        'gameState': testResponse('T1', 1000, {'players': []}) \
+    }})
+    unittestMockOne('mathRandom', testReturn(0.99))
+    mobstiqMain()
+    outline = testRendered()
+    unittestEqual(arrayIndexOf(outline, '      button.avatar-choice.picked @click "🚀"') != -1, true)
+    systemGlobalSet('vView', null)
+endfunction
+unittestRunTest('testMobstiqMain_phone')
+
+
+async function testMobstiqMain_lost():
+    # The back-end isn't there - try again soon
+    testMockApp({})
+    mobstiqMain()
+    unittestDeepEqual(unittestMockEnd(), [ \
+        ['documentSetTitle', ['mobstiq']], \
+        ['systemFetch', [['getGameList', 'getServiceURL']]], \
+        ['elementModelRender', [ \
+            uiDiv('phone', uiDiv('page center', [uiDiv('huge', '🔌'), uiDiv('title', 'Looking for the party…')])) \
+        ]], \
+        ['windowSetTimeout', ['<function>', 2000]] \
+    ])
+endfunction
+unittestRunTest('testMobstiqMain_lost')
+
+
+async function testMobstiqPoll():
+    # The state hasn't changed
+    app = testPhoneApp({'players': [testAnn], 'self': testAnn})
+    testMockApp({'systemFetch': {'gameState?id=ID1&tag=T1': '{"now":1200}'}})
+    mobstiqPoll(app)
+    mobstiqPoll(app)
+    unittestDeepEqual(testCalls(), [ \
+        'systemFetch ["gameState?id=ID1&tag=T1"]', \
+        'elementModelRender', \
+        'windowSetTimeout ["<function>",400]', \
+        'systemFetch ["gameState?id=ID1&tag=T1"]', \
+        'windowSetTimeout ["<function>",400]' \
+    ])
+    unittestEqual(objectGet(app, 'now'), 1000)
+
+    # The main screen isn't a player
+    testMockApp({'systemFetch': {'gameState?tag=T1': '{"now":1200}'}})
+    mobstiqPoll(testApp({'players': []}))
+    unittestDeepEqual(arrayGet(testCalls(), 0), 'systemFetch ["gameState?tag=T1"]')
+endfunction
+unittestRunTest('testMobstiqPoll')
+
+
+async function testMobstiqPoll_lost():
+    # The player's told once it's been a while
+    app = testPhoneApp({'players': [testAnn], 'self': testAnn}, {'lost': 2})
+    testMockApp({})
+    mobstiqPoll(app)
+    unittestEqual(arrayIndexOf(testRendered(), '  div.lost "🔌 Lost the party. Still looking…"'), -1)
+    testMockApp({})
+    mobstiqPoll(app)
+    unittestEqual(arrayIndexOf(testRendered(), '  div.lost "🔌 Lost the party. Still looking…"') != -1, true)
+    unittestEqual(objectGet(app, 'lost'), 4)
+
+    # Found it
+    testMockApp({'systemFetch': {'gameState?id=ID1&tag=T1': '{"now":1200}'}})
+    mobstiqPoll(app)
+    unittestEqual(arrayIndexOf(testRendered(), '  div.lost "🔌 Lost the party. Still looking…"'), -1)
+    unittestEqual(objectGet(app, 'lost'), 0)
+
+    # The main screen
+    testMockApp({})
+    mobstiqPoll(testApp({'players': []}, {'lost': 3}))
+    unittestEqual(arrayIndexOf(testRendered(), '  div.lost "🔌 The party has stopped. Is mobstiq still running?"') != -1, true)
+endfunction
+unittestRunTest('testMobstiqPoll_lost')
+
+
+function testMobstiqUpdate():
+    app = testPhoneApp({'players': [testAnn], 'self': testAnn})
+    testMockApp()
+    mobstiqUpdate(app, testResponse('T2', 1200, testState('play', {'seat': 0, 'poll': 80})))
+    unittestDeepEqual(testCalls(), [ \
+        'windowPlaySound ["blip"]', \
+        'elementModelRender', \
+        'windowSetTimeout ["<function>",80]' \
+    ])
+    unittestEqual(objectGet(app, 'tag'), 'T2')
+    unittestEqual(objectGet(app, 'now'), 1200)
+
+    # A response that's late is ignored
+    testMockApp()
+    mobstiqUpdate(app, testResponse('T1', 1100, {'players': []}))
+    unittestDeepEqual(testCalls(), ['windowSetTimeout ["<function>",80]'])
+    unittestEqual(objectGet(app, 'tag'), 'T2')
+
+    # The game's over
+    testMockApp()
+    mobstiqUpdate(app, testResponse('T3', 1300, testState('over', {'seat': 0, 'winners': [0], 'waiting': []})))
+    unittestDeepEqual(testCalls(), ['elementModelRender', 'windowSetTimeout ["<function>",400]'])
+endfunction
+unittestRunTest('testMobstiqUpdate')
+
+
+function testMobstiqUpdateGame():
+    # Another game
+    app = testPhoneApp({}, {'gameID': 1, 'local': {'selected': 1}, 'page': 'menu', 'eventID': 7, 'isWaiting': true})
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'id': 1, 'seat': 0}), 'game'), false)
+    unittestEqual(objectGet(app, 'page'), 'menu')
+    unittestDeepEqual(objectGet(app, 'local'), {'selected': 1})
+    unittestDeepEqual(testCalls(), [])
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'id': 2, 'seat': 0}), 'game'), false)
+    unittestEqual(objectGet(app, 'gameID'), 2)
+    unittestEqual(objectGet(app, 'page'), null)
+    unittestDeepEqual(objectGet(app, 'local'), {})
+    unittestDeepEqual(testCalls(), ['windowPlaySound ["blip"]'])
+
+    # No game
+    mobstiqUpdateGame(app, null, false)
+    unittestEqual(objectGet(app, 'gameID'), null)
+endfunction
+unittestRunTest('testMobstiqUpdateGame')
+
+
+function testMobstiqUpdateGame_waiting():
+    # The phone makes a sound when the game's only waiting on its player
+    app = testPhoneApp({}, {'gameID': 1})
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'seat': 0, 'waiting': [1]}), 'game'), false)
+    mobstiqUpdateGame(app, objectGet(testState('play', {'seat': 0, 'waiting': [0, 1]}), 'game'), false)
+    unittestDeepEqual(testCalls(), [])
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'seat': 0, 'waiting': [0]}), 'game'), false)
+    mobstiqUpdateGame(app, objectGet(testState('play', {'seat': 0, 'waiting': [0]}), 'game'), false)
+    unittestDeepEqual(testCalls(), ['windowPlaySound ["blip"]'])
+endfunction
+unittestRunTest('testMobstiqUpdateGame_waiting')
+
+
+function testMobstiqUpdateGame_events():
+    events = [{'id': 3, 'sound': 'coin', 'say': 'Hello'}, {'id': 4, 'sound': 'hit', 'say': null}, {'id': 5, 'sound': null, 'say': 'Bye'}]
+    app = testApp({}, {'gameID': 1, 'eventID': 3})
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'events': events}), 'game'), false)
+    mobstiqUpdateGame(app, objectGet(testState('play', {'events': events}), 'game'), false)
+    unittestDeepEqual(testCalls(), [ \
+        'windowPlaySound ["hit"]', \
+        'voiceSay ["Bye","sarah","happy"]' \
+    ])
+    unittestEqual(objectGet(app, 'eventID'), 5)
+
+    # What happened before the page was opened isn't played
+    app = testApp({})
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'events': events}), 'game'), true)
+    mobstiqUpdateGame(app, objectGet(testState('play', {'events': []}), 'game'), false)
+    unittestDeepEqual(testCalls(), [])
+    unittestEqual(objectGet(app, 'eventID'), 5)
+endfunction
+unittestRunTest('testMobstiqUpdateGame_events')
+
+
+# Is a page rendered again when its state changes?
+function testIsRendered(app, state):
+    testMockApp()
+    mobstiqRender(app)
+    objectSet(app, 'state', state)
+    mobstiqRender(app)
+    renders = 0
+    for call in testCalls():
+        renders = renders + if(call == 'elementModelRender', 1, 0)
+    endfor
+    return renders == 2
+endfunction
+
+
+function testMobstiqRender():
+    one = {'players': [testAnn], 'self': testAnn}
+    two = {'players': [testAnn, testBob], 'self': testAnn}
+    unittestEqual(testIsRendered(testPhoneApp(one), two), true)
+    unittestEqual(testIsRendered(testPhoneApp(one), jsonParse(jsonStringify(one))), false)
+
+    # Someone that's typing their name isn't interrupted
+    unittestEqual(testIsRendered(testPhoneApp(one, {'page': 'profile'}), two), false)
+    unittestEqual(testIsRendered(testPhoneApp({'players': []}), {'players': [testAnn]}), false)
+
+    # Neither is someone that's playing
+    state = testState('play', {'seat': 0, 'waiting': [0, 1]})
+    unittestEqual(testIsRendered(testPhoneApp(state), testState('play', {'seat': 0, 'waiting': [0], 'scores': [1, 5]})), false)
+    unittestEqual(testIsRendered(testPhoneApp(state), testState('play', {'seat': 0, 'waiting': [1]})), true)
+    unittestEqual(testIsRendered(testPhoneApp(state), testState('play', {'seat': 0, 'waiting': [0, 1], 'status': 'Hurry!'})), true)
+    isGone = testState('play', {'seat': 0, 'waiting': [0, 1]})
+    objectSet(arrayGet(objectGet(objectGet(isGone, 'game'), 'players'), 1), 'gone', true)
+    unittestEqual(testIsRendered(testPhoneApp(state), isGone), true)
+
+    # The main screen and the menu show everything
+    scored = testState('play', {'seat': 0, 'waiting': [0, 1], 'scores': [1, 5]})
+    unittestEqual(testIsRendered(testPhoneApp(state, {'page': 'menu'}), scored), true)
+    unittestEqual(testIsRendered(testApp(state), scored), true)
+endfunction
+unittestRunTest('testMobstiqRender')
+
+
+function testMobstiqRender_sound():
+    # The sound button goes away when the main screen can make sounds
+    app = testApp({'players': []})
+    testMockApp({'voiceReady': false})
+    mobstiqRender(app)
+    unittestEqual(arrayIndexOf(testCalls(), 'elementModelRender'), 0)
+    testMockApp()
+    mobstiqRender(app)
+    unittestEqual(arrayIndexOf(testRendered(), '  button.button.sound data-fullscreen='), -1)
+endfunction
+unittestRunTest('testMobstiqRender_sound')
+
+
+function testMobstiqGame():
+    # A game that's being played by the phone's player has a move function
+    unittestEqual(objectHas(mobstiqGame(testPhoneApp(testState('play', {'seat': 0}))), 'moveFn'), true)
+    unittestEqual(objectHas(mobstiqGame(testPhoneApp(testState('over', {'seat': 0}))), 'moveFn'), false)
+    unittestEqual(objectHas(mobstiqGame(testPhoneApp(testState('play'))), 'moveFn'), false)
+    isGone = testState('play', {'seat': 0})
+    objectSet(arrayGet(objectGet(objectGet(isGone, 'game'), 'players'), 0), 'gone', true)
+    unittestEqual(objectHas(mobstiqGame(testPhoneApp(isGone)), 'moveFn'), false)
+
+    # The back-end's time keeps going
+    app = testApp(testState('play'), {'nowLocal': datetimeNew(2026, 1, 1)})
+    unittestMockOne('datetimeNow', testReturn(datetimeNew(2026, 1, 1) + 300))
+    game = mobstiqGame(app)
+    unittestMockEnd()
+    unittestEqual(objectGet(game, 'now'), 1300)
+    unittestEqual(objectGet(objectGet(game, 'info'), 'title'), 'Tic Tac Toe')
+endfunction
+unittestRunTest('testMobstiqGame')
+
+
+#
+# Event handlers
+#
+
+
+async function testMobstiqOnRequest():
+    app = testPhoneApp({'players': [testAnn], 'self': testAnn}, {'page': 'info', 'pageData': objectGet(testInfos, 'mines')})
+    testMockApp({'systemFetch': {'gameSetup': testResponse('T2', 1200, testState('setup', {'seat': 0}))}})
+    mobstiqOnRequest(app, 'gameSetup', {'name': 'mines'})
+    unittestDeepEqual(testCalls(), [ \
+        'systemFetch [{"body":"{\\"id\\":\\"ID1\\",\\"name\\":\\"mines\\"}","url":"gameSetup"}]', \
+        'elementModelRender', \
+        'windowSetTimeout ["<function>",400]' \
+    ])
+    unittestEqual(objectGet(app, 'page'), null)
+    unittestEqual(objectGet(app, 'tag'), 'T2')
+
+    # The request failed - the next poll finds out what happened
+    testMockApp({})
+    mobstiqOnRequest(app, 'gameSetup', {'name': 'mines'})
+    unittestDeepEqual(arrayGet(testCalls(), 1), 'windowSetTimeout ["<function>",400]')
+endfunction
+unittestRunTest('testMobstiqOnRequest')
+
+
+async function testMobstiqOnMove():
+    app = testPhoneApp(testState('play', {'seat': 0}), {'local': {'selected': 1, 'typed': 'a', 'color': 'red'}})
+    testMockApp({})
+    mobstiqOnMove(app, {'cell': 2})
+    unittestDeepEqual(arrayGet(unittestMockEnd(), 0), ['systemFetch', [{'url': 'gameMove', 'body': '{"id":"ID1","move":{"cell":2}}'}]])
+    unittestDeepEqual(objectGet(app, 'local'), {'color': 'red'})
+endfunction
+unittestRunTest('testMobstiqOnMove')
+
+
+async function testMobstiqOnHint():
+    app = testPhoneApp(testState('play', {'seat': 0}))
+    testMockApp({})
+    mobstiqOnHint(app)
+    unittestDeepEqual(arrayGet(unittestMockEnd(), 0), ['systemFetch', [{'url': 'gameHint', 'body': '{"id":"ID1"}'}]])
+    unittestDeepEqual(objectGet(app, 'local'), {'asked': true})
+
+    # The next move can have a hint, too
+    testMockApp({})
+    mobstiqOnMove(app, {'cell': 2})
+    unittestMockEnd()
+    unittestDeepEqual(objectGet(app, 'local'), {})
+endfunction
+unittestRunTest('testMobstiqOnHint')
+
+
+function testMobstiqOnLocal():
+    app = testPhoneApp(testState('play', {'seat': 0}))
+    testMockApp()
+    mobstiqOnLocal(app, 'selected', 3)
+    unittestDeepEqual(testCalls(), ['elementModelRender', 'windowSetTimeout ["<function>",250]'])
+    unittestDeepEqual(objectGet(app, 'local'), {'selected': 3})
+endfunction
+unittestRunTest('testMobstiqOnLocal')
+
+
+async function testMobstiqOnRegister():
+    # A new player
+    app = testPhoneApp({'players': []}, {'playerID': null})
+    testMockApp({ \
+        'documentInputValue': {'name': ' Ann '}, \
+        'systemFetch': { \
+            'playerRegister': '{"id":"ID2"}', \
+            'gameState?id=ID2&tag=T1': testResponse('T2', 1200, {'players': [testAnn], 'self': testAnn}) \
+        } \
+    })
+    mobstiqOnRegister(app, false, '🦊')
+    unittestDeepEqual(testCalls(), [ \
+        'documentInputValue ["name"]', \
+        'systemFetch [{"body":"{\\"avatar\\":\\"🦊\\",\\"name\\":\\"Ann\\"}","url":"playerRegister"}]', \
+        'localStorageSet ["PlayerID","ID2"]', \
+        'systemFetch ["gameState?id=ID2&tag=T1"]', \
+        'elementModelRender', \
+        'windowSetTimeout ["<function>",400]' \
+    ])
+    unittestEqual(objectGet(app, 'playerID'), 'ID2')
+endfunction
+unittestRunTest('testMobstiqOnRegister')
+
+
+async function testMobstiqOnRegister_error():
+    # The name's taken
+    app = testPhoneApp({'players': []}, {'playerID': null})
+    testMockApp({'documentInputValue': {'name': 'Ann'}})
+    mobstiqOnRegister(app, false, '🦊')
+    unittestDeepEqual(arraySlice(unittestMockEnd(), 0, 3), [ \
+        ['documentInputValue', ['name']], \
+        ['systemFetch', [{'url': 'playerRegister', 'body': '{"avatar":"🦊","name":"Ann"}'}]], \
+        ['systemFetch', ['gameState?tag=T1']] \
+    ])
+    unittestEqual(objectGet(app, 'playerID'), null)
+
+    # There's no name
+    testMockApp({'documentInputValue': {'name': ' '}})
+    mobstiqOnRegister(app, false, '🦊')
+    unittestDeepEqual(testCalls(), [ \
+        'documentInputValue ["name"]', \
+        'documentSetFocus ["name"]', \
+        'windowSetTimeout ["<function>",400]' \
+    ])
+endfunction
+unittestRunTest('testMobstiqOnRegister_error')
+
+
+async function testMobstiqOnRegister_update():
+    app = testPhoneApp({'players': [testAnn], 'self': testAnn}, {'page': 'profile'})
+    testMockApp({'documentInputValue': {'name': 'Annie'}})
+    mobstiqOnRegister(app, true, '🐶')
+    unittestDeepEqual( \
+        arrayGet(unittestMockEnd(), 1), \
+        ['systemFetch', [{'url': 'playerUpdate', 'body': '{"avatar":"🐶","id":"ID1","name":"Annie"}'}]] \
+    )
+    unittestEqual(objectGet(app, 'page'), null)
+endfunction
+unittestRunTest('testMobstiqOnRegister_update')
+
+
+#
+# The main screen
+#
+
+
+# Render a main screen, and get its outline
+function testMainOutline(app, data):
+    testMockApp(data)
+    mobstiqRender(app)
+    return testRendered()
+endfunction
+
+
+function testMobstiqMainScreen_lobby():
+    unittestDeepEqual(testMainOutline(testApp({'players': []}), {'voiceReady': false}), [ \
+        'div.main style=--c: #7c3aed', \
+        '  div.lobby', \
+        '    div.lobby-left', \
+        '      div.logo "mobstiq"', \
+        '      div.join', \
+        '        div.qrcode', \
+        '          svg width=300 height=300 viewBox=0 0 300 300 "http://10.0.0.2:8080/play"', \
+        '        div.join-text "Scan to play"', \
+        '        div.join-url "10.0.0.2:8080/play"', \
+        '      a.here href=#var.vView=\'control\' "or play on this device"', \
+        '    div.lobby-right', \
+        '      div.heading "2 games to play together"', \
+        '      div.players', \
+        '      div.tiles', \
+        '        div.tile style=--c: #0ea5e9; --i: 0', \
+        '          span.tile-emoji "💣"', \
+        '          span.tile-title "Minefield"', \
+        '        div.tile style=--c: #ec4899; --i: 1', \
+        '          span.tile-emoji "⭕"', \
+        '          span.tile-title "Tic Tac Toe"', \
+        '  button.button.sound data-fullscreen=', \
+        '    "🔊"', \
+        '    span.sound-text " Click for sound and full screen"' \
+    ])
+    outline = testMainOutline(testApp({'players': [testAnn, testBob]}))
+    unittestDeepEqual(arraySlice(outline, 9, 21), [ \
+        '      a.here href=#var.vView=\'control\' "or play on this device"', \
+        '    div.lobby-right', \
+        '      div.heading "Pick a game on your phone!"', \
+        '      div.players', \
+        '        div.player.pop style=--p: #ff4d5e', \
+        '          span.avatar style=--p: #ff4d5e "🦊"', \
+        '          span.player-name "Ann"', \
+        '          span.wins "🏆 2"', \
+        '        div.player.pop style=--p: #2f8dff', \
+        '          span.avatar style=--p: #2f8dff "🐸"', \
+        '          span.player-name "Bob"', \
+        '      div.tiles' \
+    ])
+
+    # Lots of players are smaller
+    players = [testAnn, testAnn, testAnn, testAnn, testAnn, testAnn, testAnn, testAnn, testAnn]
+    outline = testMainOutline(testApp({'players': players}))
+    unittestEqual(arrayGet(outline, 12), '      div.players.many')
+endfunction
+unittestRunTest('testMobstiqMainScreen_lobby')
+
+
+function testMobstiqMainJoin():
+    # The QR code is scaled to fit
+    qrcode = objectGet(testFind(mobstiqMainJoin(testApp({})), 'qrcode'), 'elem')
+    unittestEqual(objectGet(qrcode, 'svg'), 'svg')
+    unittestEqual(objectGet(objectGet(qrcode, 'attr'), 'viewBox'), '0 0 300 300')
+endfunction
+unittestRunTest('testMobstiqMainJoin')
+
+
+function testMobstiqMainScreen_setup():
+    unittestDeepEqual(testMainOutline(testApp(testState('setup'))), [ \
+        'div.main style=--c: #ec4899', \
+        '  div.lobby', \
+        '    div.lobby-left', \
+        '      div.huge.bounce "⭕"', \
+        '      div.title "Tic Tac Toe"', \
+        '      div.join', \
+        '        div.qrcode', \
+        '          svg width=300 height=300 viewBox=0 0 300 300 "http://10.0.0.2:8080/play"', \
+        '        div.join-text "Scan to play"', \
+        '        div.join-url "10.0.0.2:8080/play"', \
+        '    div.lobby-right', \
+        '      div.heading "Three in a row"', \
+        '      ul.rules', \
+        '        li "Get three in a row."', \
+        '      div.heading "Ready to start!"', \
+        '      div.players', \
+        '        div.player.pop style=--p: #ff4d5e', \
+        '          span.avatar style=--p: #ff4d5e "🦊"', \
+        '          span.player-name "Ann"', \
+        '          span.wins "🏆 2"', \
+        '        div.player.pop style=--p: #2f8dff', \
+        '          span.avatar style=--p: #2f8dff "🐸"', \
+        '          span.player-name "Bob"' \
+    ])
+
+    # Someone that's on their own can play the computer
+    model = mobstiqMainScreen(testApp(testState('setup', {'players': [testAnn]})))
+    unittestEqual(arrayIndexOf(testText(model), '1 more player needed - or play the computer') != -1, true)
+    model = mobstiqMainScreen(testApp(testState('setup', {'players': [testAnn, testComputer]})))
+    unittestDeepEqual(testText(testFind(model, 'players')), ['🦊', 'Ann', '🏆 2', '🤖', 'Computer', 'Hard'])
+endfunction
+unittestRunTest('testMobstiqMainScreen_setup')
+
+
+function testMobstiqNeeds():
+    info = {'minPlayers': 3, 'maxPlayers': 4}
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1]}), '2 more players needed')
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2]}), '1 more player needed')
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2, 3]}), 'Ready to start - or wait for more players')
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2, 3, 4]}), 'Ready to start!')
+endfunction
+unittestRunTest('testMobstiqNeeds')
+
+
+function testMobstiqPlayerCount():
+    unittestEqual(mobstiqPlayerCount({'minPlayers': 1, 'maxPlayers': 1}), '1 player')
+    unittestEqual(mobstiqPlayerCount({'minPlayers': 2, 'maxPlayers': 2}), '2 players')
+    unittestEqual(mobstiqPlayerCount({'minPlayers': 2, 'maxPlayers': 8}), '2-8 players')
+    unittestEqual(mobstiqPlayerCount({'minPlayers': 2, 'maxPlayers': 2, 'computer': true}), '1-2 players')
+endfunction
+unittestRunTest('testMobstiqPlayerCount')
+
+
+function testMobstiqMainScreen_play():
+    unittestDeepEqual(testMainOutline(testApp(testState('play', {'bonuses': [0, 15], 'status': "Ann's turn"}))), [ \
+        'div.main style=--c: #ec4899', \
+        '  div.header', \
+        '    span.header-title "⭕ Tic Tac Toe"', \
+        '    span.header-status "Ann\'s turn"', \
+        '  div.stage', \
+        '    div.board.ticTacToe style=--columns: 3; --rows: 3', \
+        '      div.cell.mark style=--p: #ff4d5e "✕"', \
+        '      div.cell.mark style=--p: #2f8dff "◯"', \
+        '      div.cell.mark', \
+        '      div.cell.mark', \
+        '      div.cell.mark', \
+        '      div.cell.mark', \
+        '      div.cell.mark', \
+        '      div.cell.mark', \
+        '      div.cell.mark', \
+        '  div.scores', \
+        '    div.player.score.waiting style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.points "1"', \
+        '    div.player.score style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.points "0"', \
+        '      span.bonus "🐶 +15%"' \
+    ])
+endfunction
+unittestRunTest('testMobstiqMainScreen_play')
+
+
+function testMobstiqMainScreen_over():
+    outline = testMainOutline(testApp(testState('over', {'waiting': [], 'winners': [1], 'summary': '3 - 1'})))
+    unittestDeepEqual(arraySlice(outline, 0, 5), [ \
+        'div.main style=--c: #ec4899', \
+        '  div.result', \
+        '    div.result-title "🏆 Bob wins!"', \
+        '    div.result-summary "3 - 1"', \
+        '  div.stage' \
+    ])
+    unittestDeepEqual(arraySlice(outline, 15, 31), [ \
+        '  div.scores', \
+        '    div.player.score style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.points "1"', \
+        '    div.player.score.winner style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.points "0"', \
+        '  div.confetti', \
+        '    div.confetti-piece style=--p: #ff4d5e; left: 0%; animation-delay: -0s; animation-duration: 3s', \
+        '    div.confetti-piece style=--p: #2f8dff; left: 37%; animation-delay: -1.3s; animation-duration: 3.9s', \
+        '    div.confetti-piece style=--p: #ffc21a; left: 74%; animation-delay: -2.6s; animation-duration: 4.8s', \
+        '    div.confetti-piece style=--p: #2fd673; left: 11%; animation-delay: -3.9s; animation-duration: 3.7s', \
+        '    div.confetti-piece style=--p: #b465ff; left: 48%; animation-delay: -1.2s; animation-duration: 4.6s', \
+        '    div.confetti-piece style=--p: #ff8a3d; left: 85%; animation-delay: -2.5s; animation-duration: 3.5s' \
+    ])
+    unittestEqual(arrayLength(outline), 25 + 80)
+
+    # There's no confetti if there's no winner
+    outline = testMainOutline(testApp(testState('over', {'waiting': [], 'winners': [], 'summary': null})))
+    unittestEqual(arrayIndexOf(outline, '  div.confetti'), -1)
+endfunction
+unittestRunTest('testMobstiqMainScreen_over')
+
+
+function testMobstiqScores():
+    # There aren't always scores
+    unittestDeepEqual(testOutline(mobstiqScores({'players': testAway(), 'waiting': [1]})), [ \
+        'div.scores', \
+        '  div.player.score style=--p: #ff4d5e', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.player-name "Ann"', \
+        '  div.player.score.waiting.away style=--p: #2f8dff', \
+        '    span.avatar style=--p: #2f8dff "🐸"', \
+        '    span.player-name "Bob"', \
+        '  div.player.score.gone style=--p: #ffc21a', \
+        '    span.avatar style=--p: #ffc21a "🐱"', \
+        '    span.player-name "Cat"' \
+    ])
+
+    # Lots of players are smaller
+    players = arrayFlat([testAway(), testAway(), testAway()])
+    unittestEqual(arrayGet(testOutline(mobstiqScores({'players': players, 'waiting': []})), 0), 'div.scores.many')
+endfunction
+unittestRunTest('testMobstiqScores')
+
+
+function testMobstiqResult():
+    two = [{'name': 'Ann'}, {'name': 'Bob'}]
+    three = [{'name': 'Ann'}, {'name': 'Bob'}, {'name': 'Cat'}]
+    unittestDeepEqual(testText(mobstiqResult({'players': two, 'winners': [1], 'summary': '3 - 1'})), ['🏆 Bob wins!', '3 - 1'])
+    unittestDeepEqual(testText(mobstiqResult({'players': three, 'winners': [0, 2]})), ['🏆 Ann & Cat win!'])
+    unittestDeepEqual(testText(mobstiqResult({'players': two, 'winners': [0, 1]})), ["🤝 It's a tie!"])
+    unittestDeepEqual(testText(mobstiqResult({'players': two, 'winners': []})), ['Nobody wins!'])
+
+    # A game for one
+    unittestDeepEqual(testText(mobstiqResult({'players': [{'name': 'Ann'}], 'winners': [0]})), ['🎉 Nice game, Ann!'])
+    unittestDeepEqual(testText(mobstiqResult({'players': [{'name': 'Ann'}], 'winners': []})), ['Game over!'])
+endfunction
+unittestRunTest('testMobstiqResult')
+
+
+#
+# The phone
+#
+
+
+# Create the applications for each of the phone's pages
+function testAppNew():
+    return testPhoneApp({'players': []}, {'playerID': null})
+endfunction
+
+
+function testAppProfile():
+    return testPhoneApp({'players': [testAnn], 'self': testAnn}, {'page': 'profile', 'pageData': '🐶'})
+endfunction
+
+
+function testAppHome():
+    return testPhoneApp({'players': [testAnn], 'self': testAnn})
+endfunction
+
+
+function testAppInfo():
+    return testPhoneApp({'players': [testAnn], 'self': testAnn}, {'page': 'info', 'pageData': objectGet(testInfos, 'mines')})
+endfunction
+
+
+function testAppSetup():
+    return testPhoneApp(testState('setup', {'seat': 0}))
+endfunction
+
+
+function testAppSetupOther():
+    return testPhoneApp(testState('setup', {'name': 'mines'}))
+endfunction
+
+
+function testAppSetupAlone():
+    return testPhoneApp(testState('setup', {'seat': 0, 'players': [testAnn]}))
+endfunction
+
+
+function testAppSetupComputer():
+    return testPhoneApp(testState('setup', {'seat': 0, 'players': [testAnn, testComputer]}))
+endfunction
+
+
+function testAppPlay():
+    return testPhoneApp(testState('play', {'seat': 0}))
+endfunction
+
+
+function testAppHint():
+    return testPhoneApp(testState('play', {'seat': 0, 'players': [testAnn, testComputer]}))
+endfunction
+
+
+function testAppMenu():
+    return testPhoneApp(testState('play', {'seat': 0}), {'page': 'menu'})
+endfunction
+
+
+function testAppOver():
+    return testPhoneApp(testState('over', {'seat': 0, 'waiting': [], 'winners': [0], 'summary': '3 - 1'}))
+endfunction
+
+
+async function testMobstiqPhone_new():
+    # A new player chooses their name and avatar
+    outline = testOutline(mobstiqPhone(testAppNew()))
+    unittestDeepEqual(arraySlice(outline, 0, 8), [ \
+        'div.phone style=--c: #7c3aed', \
+        '  div.page', \
+        '    div.logo "mobstiq"', \
+        '    div.heading "What\'s your name?"', \
+        '    input.input autocomplete=off enterkeyhint=send id=name maxlength=20 placeholder=Your name @keyup', \
+        '    div.heading "Pick a face"', \
+        '    div.avatar-choices', \
+        '      button.avatar-choice @click "😀"' \
+    ])
+    unittestDeepEqual(arraySlice(outline, arrayLength(outline) - 5), [ \
+        '      button.avatar-choice @click "🔥"', \
+        '      button.avatar-choice.picked @click "🚀"', \
+        '    button.button.big @click', \
+        '      "🚀 "', \
+        '      "Join the party!"' \
+    ])
+    data = {'documentInputValue': {'name': 'Ann'}}
+    uses = testUsePage(testAppNew, data)
+    unittestEqual(arrayLength(uses), 38)
+    unittestDeepEqual([arrayGet(uses, 0), arrayGet(uses, 1), arrayGet(uses, 37)], [ \
+        'keyup => playerRegister {"avatar":"🚀","name":"Ann"}, gameState?tag=T1, page null', \
+        '😀 => page null', \
+        '🚀  Join the party! => playerRegister {"avatar":"🚀","name":"Ann"}, gameState?tag=T1, page null' \
+    ])
+endfunction
+unittestRunTest('testMobstiqPhone_new')
+
+
+async function testMobstiqPhone_profile():
+    # The avatar that's picked isn't the player's until they say so
+    outline = testOutline(mobstiqPhone(testAppProfile()))
+    unittestEqual(arrayIndexOf(outline, '      button.avatar-choice.picked @click "🐶"') != -1, true)
+    unittestEqual(arrayIndexOf(outline, '      button.avatar-choice @click "🦊"') != -1, true)
+    data = {'documentInputValue': {'name': 'Ann'}}
+    uses = testUsePage(testAppProfile, data)
+    unittestEqual(arrayLength(uses), 39)
+    unittestDeepEqual([arrayGet(uses, 0), arrayGet(uses, 1), arrayGet(uses, 37), arrayGet(uses, 38)], [ \
+        'keyup => playerUpdate {"avatar":"🐶","id":"ID1","name":"Ann"}, page null', \
+        '😀 => page profile', \
+        '🐶  That\'s me! => playerUpdate {"avatar":"🐶","id":"ID1","name":"Ann"}, page null', \
+        'Cancel => page null' \
+    ])
+
+    # The player's own avatar is picked at first
+    app = testPhoneApp({'players': [testAnn], 'self': testAnn}, {'page': 'profile'})
+    unittestEqual(arrayIndexOf(testOutline(mobstiqPhone(app)), '      button.avatar-choice.picked @click "🦊"') != -1, true)
+
+    # Pick another
+    testMockAll()
+    pick = arrayGet(arrayGet(testControls(mobstiqPhone(app)), 1), 1)
+    pick()
+    unittestMockEnd()
+    unittestEqual(objectGet(app, 'pageData'), '😀')
+endfunction
+unittestRunTest('testMobstiqPhone_profile')
+
+
+async function testMobstiqPhone_home():
+    # The games that everyone can play are first
+    unittestDeepEqual(testOutline(mobstiqPhone(testAppHome())), [ \
+        'div.phone style=--c: #7c3aed', \
+        '  div.bar', \
+        '    button.bar-self @click', \
+        '      span.avatar style=--p: #ffffff44 "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.wins "🏆 2"', \
+        '    span.avatars', \
+        '      span.avatar.small style=--p: #ff4d5e "🦊"', \
+        '  div.page', \
+        '    div.heading "Party"', \
+        '    div.tiles', \
+        '    div.heading "Action"', \
+        '    div.tiles', \
+        '    div.heading "Table"', \
+        '    div.tiles', \
+        '    div.heading "Puzzles"', \
+        '    div.tiles', \
+        '      button.tile style=--c: #0ea5e9 @click', \
+        '        span.tile-emoji "💣"', \
+        '        span.tile-title "Minefield"', \
+        '        span.tile-players "1-8 players"', \
+        '    div.heading "Classics"', \
+        '    div.tiles', \
+        '      button.tile style=--c: #ec4899 @click', \
+        '        span.tile-emoji "⭕"', \
+        '        span.tile-title "Tic Tac Toe"', \
+        '        span.tile-players "1-2 players"' \
+    ])
+    unittestDeepEqual(testUsePage(testAppHome), [ \
+        '🦊 Ann 🏆 2 => page profile', \
+        '💣 Minefield 1-8 players => page info', \
+        '⭕ Tic Tac Toe 1-2 players => page info' \
+    ])
+
+    # The bar only has room for some of the players
+    app = testPhoneApp({'players': [testAnn, testBob, testAnn, testBob, testAnn, testBob, testAnn, testBob], 'self': testBob})
+    bar = testFind(mobstiqPhone(app), 'bar')
+    unittestDeepEqual(testText(bar), ['🐸', 'Bob', '🦊', '🐸', '🦊', '🐸', '🦊', '🐸', '+2'])
+endfunction
+unittestRunTest('testMobstiqPhone_home')
+
+
+async function testMobstiqPhone_info():
+    unittestDeepEqual(testOutline(mobstiqPhone(testAppInfo())), [ \
+        'div.phone style=--c: #0ea5e9', \
+        '  div.page', \
+        '    div.huge "💣"', \
+        '    div.title "Minefield"', \
+        '    div.subtitle "1-8 players"', \
+        '    div.heading "Dig!"', \
+        '    ul.rules', \
+        '      li "Dig up the field."', \
+        '      li "Flag the mines."', \
+        '    button.button.big @click "Let\'s play!"', \
+        '    button.button.plain @click "Back"' \
+    ])
+    unittestDeepEqual(testUsePage(testAppInfo), [ \
+        'Let\'s play! => gameSetup {"id":"ID1","name":"mines"}, page null', \
+        'Back => page null' \
+    ])
+endfunction
+unittestRunTest('testMobstiqPhone_info')
+
+
+async function testMobstiqPhone_setup():
+    # Someone that's in the game
+    unittestDeepEqual(testOutline(mobstiqPhone(testAppSetup())), [ \
+        'div.phone style=--c: #ec4899', \
+        '  div.page', \
+        '    div.huge "⭕"', \
+        '    div.title "Tic Tac Toe"', \
+        '    div.subtitle "Three in a row"', \
+        '    div.heading "Players"', \
+        '    div.players', \
+        '      div.player style=--p: #ff4d5e', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.player-name "Ann"', \
+        '      div.player style=--p: #2f8dff', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.player-name "Bob"', \
+        '    button.button.big @click "Start!"', \
+        '    button.button.plain @click "Leave"', \
+        '    ul.rules', \
+        '      li "Get three in a row."' \
+    ])
+    unittestDeepEqual(testUsePage(testAppSetup), [ \
+        'Start! => gameStart {"id":"ID1"}, page null', \
+        'Leave => gameRemovePlayer {"id":"ID1"}, page null' \
+    ])
+
+    # Someone that isn't
+    unittestDeepEqual(testUsePage(testAppSetupOther), [ \
+        'Join! => gameAddPlayer {"id":"ID1"}, page null', \
+        'Play something else => gameStop {"id":"ID1"}, page null' \
+    ])
+    unittestDeepEqual(testText(testFind(mobstiqPhone(testPhoneApp(testState('setup'))), 'big')), ['The game is full'])
+
+    # The game needs another player - or the computer
+    unittestDeepEqual(testOutline(arraySlice(objectGet(testFind(mobstiqPhone(testAppSetupAlone()), 'page'), 'elem'), 5, 7)), [ \
+        'div.heading "🤖 Play the computer"', \
+        'div.buttons', \
+        '  button.button @click "Easy"', \
+        '  button.button @click "Medium"', \
+        '  button.button @click "Hard"', \
+        'button.button.big disabled=disabled "1 more player needed"', \
+        'button.button.plain @click "Cancel"' \
+    ])
+    unittestDeepEqual(testUsePage(testAppSetupAlone), [ \
+        'Easy => gameAddComputer {"id":"ID1","level":"easy"}, page null', \
+        'Medium => gameAddComputer {"id":"ID1","level":"medium"}, page null', \
+        'Hard => gameAddComputer {"id":"ID1","level":"hard"}, page null', \
+        'Cancel => gameRemovePlayer {"id":"ID1"}, page null' \
+    ])
+
+    # A computer player can be removed
+    unittestDeepEqual(testOutline(testFind(mobstiqPhone(testAppSetupComputer()), 'players')), [ \
+        'div.players', \
+        '  div.player style=--p: #ff4d5e', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.player-name "Ann"', \
+        '  div.player style=--p: #2f8dff', \
+        '    span.avatar style=--p: #2f8dff "🤖"', \
+        '    span.player-name "Computer"', \
+        '    span.note "Hard"', \
+        '    button.button.small @click "Remove"' \
+    ])
+    unittestDeepEqual(testUsePage(testAppSetupComputer), [ \
+        'Remove => gameRemovePlayer {"id":"ID1","seat":1}, page null', \
+        'Start! => gameStart {"id":"ID1"}, page null', \
+        'Leave => gameRemovePlayer {"id":"ID1"}, page null' \
+    ])
+endfunction
+unittestRunTest('testMobstiqPhone_setup')
+
+
+function testAppAway():
+    return testPhoneApp(testState('play', {'seat': 0, 'players': testAway(), 'scores': null}), {'page': 'menu'})
+endfunction
+
+
+async function testMobstiqPhone_menu():
+    # A player that's away can be removed
+    unittestDeepEqual(testOutline(mobstiqPhone(testAppAway())), [ \
+        'div.phone style=--c: #ec4899', \
+        '  div.page', \
+        '    div.title "⭕ Tic Tac Toe"', \
+        '    ul.rules', \
+        '      li "Get three in a row."', \
+        '    div.players', \
+        '      div.player style=--p: #ff4d5e', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.player-name "Ann"', \
+        '      div.player.away style=--p: #2f8dff', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.player-name "Bob"', \
+        '        span.note "away"', \
+        '        button.button.small @click "Remove"', \
+        '      div.player.gone style=--p: #ffc21a', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        span.player-name "Cat"', \
+        '        span.note "left"', \
+        '    button.button.big @click "Back to the game"', \
+        '    button.button.plain @click "Leave the game"', \
+        '    button.button.plain @click "End the game for everyone"' \
+    ])
+    unittestDeepEqual(testUsePage(testAppAway), [ \
+        'Remove => gameRemovePlayer {"id":"ID1","seat":1}, page null', \
+        'Back to the game => page null', \
+        'Leave the game => gameRemovePlayer {"id":"ID1"}, page null', \
+        'End the game for everyone => gameStop {"id":"ID1"}, page null' \
+    ])
+    unittestDeepEqual(testUsePage(testAppMenu), [ \
+        'Back to the game => page null', \
+        'Leave the game => gameRemovePlayer {"id":"ID1"}, page null', \
+        'End the game for everyone => gameStop {"id":"ID1"}, page null' \
+    ])
+endfunction
+unittestRunTest('testMobstiqPhone_menu')
+
+
+async function testMobstiqPhone_play():
+    unittestDeepEqual(testOutline(mobstiqPhone(testAppPlay())), [ \
+        'div.phone style=--c: #ec4899', \
+        '  div.bar', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.bar-status "Your turn!"', \
+        '    button.bar-menu @click "☰"', \
+        '  div.stage.waiting', \
+        '    div.board.ticTacToe style=--columns: 3; --rows: 3', \
+        '      div.cell.mark style=--p: #ff4d5e "✕"', \
+        '      div.cell.mark style=--p: #2f8dff "◯"', \
+        '      button.cell.mark @click', \
+        '      button.cell.mark @click', \
+        '      button.cell.mark @click', \
+        '      button.cell.mark @click', \
+        '      button.cell.mark @click', \
+        '      button.cell.mark @click', \
+        '      button.cell.mark @click' \
+    ])
+    uses = testUsePage(testAppPlay)
+    unittestEqual(arrayLength(uses), 8)
+    unittestDeepEqual(arraySlice(uses, 0, 2), [ \
+        '☰ => page menu', \
+        'click => gameMove {"id":"ID1","move":{"cell":2}}, page null' \
+    ])
+
+    # Someone that isn't playing sees the scores
+    model = mobstiqPhone(testPhoneApp(testState('play')))
+    unittestDeepEqual(testText(testFind(model, 'note')), ['Watching'])
+    unittestEqual(testFind(model, 'scores') != null, true)
+
+    # Someone that left
+    state = testState('play', {'seat': 0})
+    objectSet(arrayGet(objectGet(objectGet(state, 'game'), 'players'), 0), 'gone', true)
+    model = mobstiqPhone(testPhoneApp(state))
+    unittestDeepEqual(testText(testFind(model, 'note')), ['You left'])
+    unittestDeepEqual(testControls(testFind(model, 'stage')), [])
+endfunction
+unittestRunTest('testMobstiqPhone_play')
+
+
+# Get the outline of the hint button of a phone that's playing with the computer, and maybe with someone else
+function testHint(members, others, local):
+    players = arrayExtend([testAnn, testComputer], if(others != null, others, []))
+    app = testPhoneApp(testState('play', objectAssign({'seat': 0, 'players': players}, members)), {'local': if(local != null, local, {})})
+    return testOutline(mobstiqPhoneHint(app, mobstiqGame(app)))
+endfunction
+
+
+async function testMobstiqPhone_hint():
+    unittestDeepEqual(testHint({}), ['button.button.small @click "💡 Hint"'])
+    unittestDeepEqual(testHint({}, null, {'asked': true}), ['button.button.small disabled=disabled "💡 Thinking…"'])
+    unittestDeepEqual(testHint({'hint': {'cell': 2}}, null, {'asked': true}), ['button.button.small disabled=disabled "💡 Try what\'s glowing"'])
+    unittestDeepEqual(testHint({'waiting': [1]}), ['button.button.small disabled=disabled "💡 Hint"'])
+
+    # It's only for someone that's playing the computer on their own
+    unittestDeepEqual(testHint({}, [testBob]), [])
+    unittestDeepEqual(testHint({}, [objectAssign({'gone': true}, testBob)]), ['button.button.small @click "💡 Hint"'])
+    unittestDeepEqual(testHint({'players': [testAnn, testBob]}), [])
+
+    # The hint glows, and there are no more once the game is over
+    app = testAppHint()
+    unittestDeepEqual(testText(testFind(mobstiqPhone(app), 'small')), ['💡 Hint'])
+    objectSet(objectGet(objectGet(app, 'state'), 'game'), 'hint', {'cell': 2})
+    unittestDeepEqual(testOutline(testFind(mobstiqPhone(app), 'advice')), ['button.cell.mark.advice @click'])
+    objectSet(objectGet(objectGet(app, 'state'), 'game'), 'phase', 'over')
+    objectSet(objectGet(objectGet(app, 'state'), 'game'), 'winners', [0])
+    unittestEqual(testFind(mobstiqPhone(app), 'small'), null)
+
+    # The button asks for a hint
+    uses = testUsePage(testAppHint)
+    unittestEqual(arrayGet(uses, arrayLength(uses) - 1), '💡 Hint => gameHint {"id":"ID1"}, page null')
+endfunction
+unittestRunTest('testMobstiqPhone_hint')
+
+
+async function testMobstiqPhone_over():
+    unittestDeepEqual(arraySlice(testOutline(mobstiqPhone(testAppOver())), 0, 14), [ \
+        'div.phone style=--c: #ec4899', \
+        '  div.bar', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.bar-status "Game over!"', \
+        '    button.bar-menu disabled=disabled "☰"', \
+        '  div.over', \
+        '    div.result', \
+        '      div.result-title "🏆 Ann wins!"', \
+        '      div.result-summary "3 - 1"', \
+        '    div.buttons', \
+        '      button.button @click "Play again"', \
+        '      button.button @click "New game"', \
+        '  div.stage', \
+        '    div.board.ticTacToe style=--columns: 3; --rows: 3' \
+    ])
+    unittestDeepEqual(testUsePage(testAppOver), [ \
+        'Play again => gameAgain {"id":"ID1"}, page null', \
+        'New game => gameStop {"id":"ID1"}, page null' \
+    ])
+endfunction
+unittestRunTest('testMobstiqPhone_over')

@@ -1,0 +1,63 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+bingoLetters = ['B', 'I', 'N', 'G', 'O']
+
+
+# Render Bingo
+function bingoRender(game):
+    view = objectGet(game, 'view')
+    if objectHas(view, 'balls'):
+        return bingoCaller(objectGet(view, 'balls'))
+    endif
+
+    # The player's card
+    isPenalty = objectGet(view, 'penalty')
+    marks = objectGet(view, 'marks')
+    line = objectGet(view, 'line')
+    cells = []
+    for letter in bingoLetters:
+        arrayPush(cells, uiCell('bingo-letter', letter))
+    endfor
+    for number, cell in objectGet(view, 'card'):
+        isMarked = arrayIndexOf(marks, cell) != -1
+        class = 'bingo-cell' + if(isMarked, ' marked', '') + if(arrayIndexOf(line, cell) != -1, ' flash', '')
+        onClick = if(!isMarked && !isPenalty, uiMove(game, {'cell': cell}))
+        arrayPush(cells, uiCell(class, if(number == null, '⭐', number), onClick))
+    endfor
+    return [ \
+        bingoBall(objectGet(view, 'ball')), \
+        uiBoard('bingo', 5, cells), \
+        uiButton('button big', 'BINGO!', if(isPenalty, null, uiMove(game, {'bingo': true}))) \
+    ]
+endfunction
+
+
+# The main screen's last ball, and all of the numbers
+function bingoCaller(balls):
+    last = if(balls, arrayGet(balls, arrayLength(balls) - 1))
+    cells = []
+    for letter, column in bingoLetters:
+        arrayPush(cells, uiCell('bingo-letter', letter))
+        number = 15 * column + 1
+        while number <= 15 * column + 15:
+            class = 'ball-cell' + if(number == last, ' last', if(arrayIndexOf(balls, number) != -1, ' called', ''))
+            arrayPush(cells, uiCell(class, number))
+            number = number + 1
+        endwhile
+    endfor
+    return uiDiv('bingo-main', [bingoBall(last), uiDiv('stage', uiBoard('balls', 16, cells))])
+endfunction
+
+
+# The last ball
+function bingoBall(ball):
+    if ball == null:
+        return uiDiv('ball', '…')
+    endif
+    column = mathFloor((ball - 1) / 15)
+    return uiDiv('ball pop', [uiSpan('ball-letter', arrayGet(bingoLetters, column)), uiSpan('ball-number', ball)], '--p: ' + uiColor(column))
+endfunction

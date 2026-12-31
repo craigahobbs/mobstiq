@@ -1,0 +1,46 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Snakes - on a phone, it's a pad to steer with
+function snakesRender(game):
+    view = objectGet(game, 'view')
+    if objectHas(view, 'alive'):
+        isAlive = objectGet(view, 'alive')
+        seat = objectGet(game, 'seat')
+        return uiDiv('steer' + if(isAlive, '', ' crashed'), [ \
+            uiSpan('steer-up', '▲'), \
+            uiSpan('steer-right', '▶'), \
+            uiSpan('steer-down', '▼'), \
+            uiSpan('steer-left', '◀'), \
+            uiSpan('steer-middle', if(isAlive, objectGet(arrayGet(objectGet(game, 'players'), seat), 'avatar'), '💥')), \
+            if(objectHas(game, 'moveFn'), uiSwipe(game, 'turn', true)) \
+        ], '--p: ' + uiColor(seat))
+    endif
+
+    # The cells are 10 apart
+    shapes = []
+    for apple in objectGet(view, 'apples'):
+        attr = {'class': 'apple', 'x': 10 * arrayGet(apple, 0) + 5, 'y': 10 * arrayGet(apple, 1) + 5.5}
+        arrayPush(shapes, uiShape('text', attr, '🍎'))
+    endfor
+    for snake, seat in objectGet(view, 'snakes'):
+        if snake:
+            points = []
+            for cell in snake:
+                arrayPush(points, 10 * arrayGet(cell, 0) + 5, 10 * arrayGet(cell, 1) + 5)
+            endfor
+            head = arrayGet(snake, 0)
+            avatar = objectGet(arrayGet(objectGet(game, 'players'), seat), 'avatar')
+            arrayPush(shapes, \
+                uiShape('polyline', {'class': 'snake', 'points': arrayJoin(points, ' '), 'stroke': uiColor(seat)}), \
+                uiShape('circle', {'cx': 10 * arrayGet(head, 0) + 5, 'cy': 10 * arrayGet(head, 1) + 5, 'r': 7, 'fill': uiColor(seat)}), \
+                uiShape('text', {'class': 'snake-head', 'x': 10 * arrayGet(head, 0) + 5, 'y': 10 * arrayGet(head, 1) + 5.5}, avatar) \
+            )
+        endif
+    endfor
+    class = 'snakes' + if(objectGet(view, 'frenzy'), ' frenzy', '')
+    return uiSvg(class, 10 * objectGet(view, 'columns'), 10 * objectGet(view, 'rows'), shapes)
+endfunction

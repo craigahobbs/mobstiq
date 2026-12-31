@@ -1,0 +1,436 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/derby.bare'
+include '../games/echo.bare'
+include '../games/hotPotato.bare'
+include '../games/quickDraw.bare'
+include '../games/snakes.bare'
+include 'testHelpers.bare'
+
+
+#
+# Derby
+#
+
+
+function testDerbyRender_main():
+    view = {'phase': 'green', 'heat': 1, 'heats': 3, 'turbos': [2], 'steps': [12, 40, 3]}
+    unittestDeepEqual(testOutline(derbyRender(testMain(view))), [ \
+        'div.derby', \
+        '  div.round "Heat 1 of 3"', \
+        '  div.signal.green', \
+        '  div.lanes', \
+        '    div.lane style=--p: #ff4d5e', \
+        '      span.runner style=--x: 12', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.player-name "Ann"', \
+        '    div.lane style=--p: #2f8dff', \
+        '      span.runner style=--x: 40', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.player-name "Bob"', \
+        '    div.lane style=--p: #ffc21a', \
+        '      span.runner style=--x: 3', \
+        '        span.flame "🔥"', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        span.player-name "Cat"' \
+    ])
+endfunction
+unittestRunTest('testDerbyRender_main')
+
+
+function testDerbyRender_result():
+    view = {'phase': 'result', 'heat': 3, 'heats': 3, 'turbos': [], 'steps': [100, 95, 40], 'gains': [10, 6, 0]}
+    unittestDeepEqual(testOutline(derbyRender(testMain(view))), [ \
+        'div.derby', \
+        '  div.round', \
+        '    "Heat 3 of 3"', \
+        '    span.multiple "2× points!"', \
+        '  div.signal.result', \
+        '  div.lanes', \
+        '    div.lane style=--p: #ff4d5e', \
+        '      span.runner style=--x: 100', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.player-name "Ann"', \
+        '        span.points "+10"', \
+        '    div.lane style=--p: #2f8dff', \
+        '      span.runner style=--x: 95', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.player-name "Bob"', \
+        '        span.points "+6"', \
+        '    div.lane style=--p: #ffc21a', \
+        '      span.runner style=--x: 40', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        span.player-name "Cat"' \
+    ])
+    unittestDeepEqual(testOutline(derbyRender(testPhone(view))), ['div.gain.good "+10"'])
+endfunction
+unittestRunTest('testDerbyRender_result')
+
+
+async function testDerbyRender_phone():
+    # The feet can be tapped when the light is red
+    view = {'phase': 'red', 'heat': 1, 'heats': 3, 'turbo': false}
+    unittestDeepEqual(testOutline(derbyRender(testPhone(view))), [ \
+        'div.feet.red', \
+        '  button.foot @pointerdown "🦶"', \
+        '  button.foot @pointerdown "🦶"' \
+    ])
+    unittestDeepEqual(testUse(derbyRender(testPhone(view))), [ \
+        '🦶 => move {"foot":0}', \
+        '🦶 => move {"foot":1}' \
+    ])
+
+    # The player that's behind is on fire
+    view = {'phase': 'green', 'heat': 1, 'heats': 3, 'turbo': true}
+    unittestEqual(arrayGet(testOutline(derbyRender(testPhone(view))), 0), 'div.feet.green.turbo')
+endfunction
+unittestRunTest('testDerbyRender_phone')
+
+
+#
+# Echo
+#
+
+
+function testEchoRender_main():
+    view = { \
+        'phase': 'repeat', \
+        'length': 4, \
+        'lit': 2, \
+        'taps': [{'seat': 0, 'taps': 1, 'right': null}, {'seat': 1, 'taps': 4, 'right': true}, {'seat': 2, 'taps': 2, 'right': false}] \
+    }
+    unittestDeepEqual(testOutline(echoRender(testMain(view))), [ \
+        'div.echo-main', \
+        '  div.stage', \
+        '    div.pads', \
+        '      div.pad.pad0', \
+        '      div.pad.pad1', \
+        '      div.pad.pad2.lit', \
+        '      div.pad.pad3', \
+        '  div.rows', \
+        '    div.player style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.note "●○○○"', \
+        '    div.player style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.note "✅"', \
+        '    div.player style=--p: #ffc21a', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.player-name "Cat"', \
+        '      span.note "❌"' \
+    ])
+endfunction
+unittestRunTest('testEchoRender_main')
+
+
+async function testEchoRender_phone():
+    # The pattern is playing
+    view = {'phase': 'watch', 'length': 4, 'playing': false, 'missed': 0, 'taps': 0}
+    unittestDeepEqual(testOutline(echoRender(testPhone(view))), [ \
+        'div.note "Pattern of 4"', \
+        'div.pads', \
+        '  button.pad.pad0 disabled=disabled', \
+        '  button.pad.pad1 disabled=disabled', \
+        '  button.pad.pad2 disabled=disabled', \
+        '  button.pad.pad3 disabled=disabled' \
+    ])
+
+    # The player's turn - each pad has its own note
+    view = {'phase': 'repeat', 'length': 4, 'playing': true, 'missed': 1, 'taps': 2}
+    unittestDeepEqual(testOutline(echoRender(testPhone(view))), [ \
+        'div.note', \
+        '  "2 of 4"', \
+        '  span.note " · Last chance!"', \
+        'div.pads', \
+        '  button.pad.pad0 @pointerdown', \
+        '  button.pad.pad1 @pointerdown', \
+        '  button.pad.pad2 @pointerdown', \
+        '  button.pad.pad3 @pointerdown' \
+    ])
+    unittestDeepEqual(testUse(echoRender(testPhone(view))), [ \
+        'pointerdown => windowPlaySound ["noteC4"], move {"pad":0}', \
+        'pointerdown => windowPlaySound ["noteE4"], move {"pad":1}', \
+        'pointerdown => windowPlaySound ["noteG4"], move {"pad":2}', \
+        'pointerdown => windowPlaySound ["noteC5"], move {"pad":3}' \
+    ])
+
+    # The player's gone
+    unittestDeepEqual(testControls(echoRender(testMain(view, {'seat': 0}))), [])
+endfunction
+unittestRunTest('testEchoRender_phone')
+
+
+#
+# Hot Potato
+#
+
+
+function testHotPotatoRender_main():
+    view = {'booms': 3, 'potatoes': [{'holder': 1, 'boom': null}, {'holder': null, 'boom': 2}]}
+    game = testMain(view)
+    unittestDeepEqual(testOutline(hotPotatoRender(game)), [ \
+        'div.circle', \
+        '  div.potato-left', \
+        '    div.huge "💣"', \
+        '    div.note "3 to go"', \
+        '  div.spot style=--x: 50%; --y: 12%', \
+        '    div.player style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '  div.spot style=--x: 85%; --y: 69%', \
+        '    div.player.holder style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"', \
+        '      span.potato.shake "🥔"', \
+        '  div.spot style=--x: 15%; --y: 69%', \
+        '    div.player.boomed style=--p: #ffc21a', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.player-name "Cat"', \
+        '      span.potato "💥"' \
+    ])
+
+    # The players that left aren't in the circle
+    objectSet(arrayGet(objectGet(game, 'players'), 0), 'gone', true)
+    unittestDeepEqual(testText(hotPotatoRender(game)), ['💣', '3 to go', '🐸', 'Bob', '🥔', '🐱', 'Cat', '💥'])
+endfunction
+unittestRunTest('testHotPotatoRender_main')
+
+
+async function testHotPotatoRender_hold():
+    # Find the match
+    view = { \
+        'potatoes': [{'holder': 0, 'boom': null}], \
+        'find': '🍩', \
+        'choices': ['🤖', '🍩', '😴', '🐔', '🦊', '🌈', '😀', '🍉', '🥳'] \
+    }
+    unittestDeepEqual(testOutline(hotPotatoRender(testPhone(view))), [ \
+        'div.hot', \
+        '  div.find', \
+        '    span.huge.shake "🥔"', \
+        '    " Find "', \
+        '    span.huge "🍩"', \
+        '  div.board.faces style=--columns: 3; --rows: 3', \
+        '    button.cell.face @click "🤖"', \
+        '    button.cell.face @click "🍩"', \
+        '    button.cell.face @click "😴"', \
+        '    button.cell.face @click "🐔"', \
+        '    button.cell.face @click "🦊"', \
+        '    button.cell.face @click "🌈"', \
+        '    button.cell.face @click "😀"', \
+        '    button.cell.face @click "🍉"', \
+        '    button.cell.face @click "🥳"' \
+    ])
+    unittestDeepEqual(testUse(hotPotatoRender(testPhone(view))), [ \
+        '🤖 => move {"choice":0}', \
+        '🍩 => move {"choice":1}', \
+        '😴 => move {"choice":2}', \
+        '🐔 => move {"choice":3}', \
+        '🦊 => move {"choice":4}', \
+        '🌈 => move {"choice":5}', \
+        '😀 => move {"choice":6}', \
+        '🍉 => move {"choice":7}', \
+        '🥳 => move {"choice":8}' \
+    ])
+
+    # Throw it
+    view = {'potatoes': [{'holder': 0, 'boom': null}], 'targets': [2, 1]}
+    unittestDeepEqual(testOutline(hotPotatoRender(testPhone(view))), [ \
+        'div.hot', \
+        '  div.huge.shake "🥔"', \
+        '  div.heading "Throw it to…"', \
+        '  div.players', \
+        '    button.player style=--p: #ffc21a @click', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '      span.player-name "Cat"', \
+        '    button.player style=--p: #2f8dff @click', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"' \
+    ])
+    unittestDeepEqual(testUse(hotPotatoRender(testPhone(view))), [ \
+        '🐱 Cat => move {"throw":2}', \
+        '🐸 Bob => move {"throw":1}' \
+    ])
+endfunction
+unittestRunTest('testHotPotatoRender_hold')
+
+
+function testHotPotatoRender_phone():
+    # No potato
+    view = {'potatoes': [{'holder': 1, 'boom': null}]}
+    unittestDeepEqual(testOutline(hotPotatoRender(testPhone(view))), [ \
+        'div.cool', \
+        '  div.huge "😇"', \
+        '  div.note "No potato here"' \
+    ])
+
+    # Boom!
+    view = {'potatoes': [{'holder': 1, 'boom': null}, {'holder': null, 'boom': 0}]}
+    unittestDeepEqual(testOutline(hotPotatoRender(testPhone(view))), [ \
+        'div.hot', \
+        '  div.huge "💥"', \
+        '  div.title "Boom!"' \
+    ])
+endfunction
+unittestRunTest('testHotPotatoRender_phone')
+
+
+#
+# Quick Draw
+#
+
+
+function testQuickDrawRender_main():
+    # Wait for it...
+    view = {'phase': 'steady', 'round': 2, 'word': null, 'wanted': null, 'times': []}
+    unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
+        'div.duel', \
+        '  div.duel-word "🤠"' \
+    ])
+
+    # A fake
+    view = {'phase': 'fake', 'round': 2, 'word': 'DRAFT!', 'wanted': 1, 'times': []}
+    unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
+        'div.duel', \
+        '  div.duel-word "DRAFT!"', \
+        '  div.poster', \
+        '    "WANTED "', \
+        '    div.player style=--p: #2f8dff', \
+        '      span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.player-name "Bob"' \
+    ])
+
+    # Draw!
+    view = {'phase': 'draw', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'times': []}
+    unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
+        'div.duel.fire', \
+        '  div.duel-word "DRAW!"' \
+    ])
+endfunction
+unittestRunTest('testQuickDrawRender_main')
+
+
+function testQuickDrawRender_reveal():
+    view = {'phase': 'reveal', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'times': [ \
+        {'seat': 2, 'ms': 251, 'gain': 5}, {'seat': 0, 'ms': null, 'gain': 0} \
+    ]}
+    unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
+        'div.rows', \
+        '  div.player style=--p: #ffc21a', \
+        '    span.avatar style=--p: #ffc21a "🐱"', \
+        '    span.player-name "Cat"', \
+        '    span.note "251 ms"', \
+        '    span.points "+5"', \
+        '  div.player.dim style=--p: #ff4d5e', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.player-name "Ann"', \
+        '    span.note "💨 Missed!"' \
+    ])
+    view = {'phase': 'reveal', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'tapped': true, 'ms': 251, 'gain': 5}
+    unittestDeepEqual(testOutline(quickDrawRender(testPhone(view))), [ \
+        'div.huge "251 ms"', \
+        'div.gain.good "+5"' \
+    ])
+endfunction
+unittestRunTest('testQuickDrawRender_reveal')
+
+
+async function testQuickDrawRender_phone():
+    # Too soon - there's no time to send
+    view = {'phase': 'steady', 'round': 2, 'word': null, 'wanted': null, 'tapped': false, 'ms': null, 'gain': 0}
+    game = testPhone(view)
+    unittestDeepEqual(testOutline(quickDrawRender(game)), [ \
+        'button.duel @pointerdown', \
+        '  span.duel-word "🤠"', \
+        '  span.note "Wait for DRAW!"' \
+    ])
+    unittestDeepEqual(testUse(quickDrawRender(game)), ['🤠 Wait for DRAW! => move {"ms":null}'])
+    unittestDeepEqual(objectGet(game, 'local'), {})
+
+    # The player's time is from when this phone first rendered "DRAW!"
+    view = {'phase': 'draw', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'tapped': false, 'ms': null, 'gain': 0}
+    game = testPhone(view)
+    drawn = datetimeNew(2026, 1, 1)
+    unittestMockOne('datetimeNow', testReturn(drawn))
+    quickDrawRender(game)
+    unittestMockEnd()
+    unittestMockOne('datetimeNow', testReturn(drawn + 250))
+    model = quickDrawRender(game)
+    unittestMockEnd()
+    unittestDeepEqual(testOutline(model), [ \
+        'button.duel.fire @pointerdown', \
+        '  span.duel-word "DRAW!"', \
+        '  span.note "TAP!"' \
+    ])
+    unittestMockAll()
+    unittestMockOne('datetimeNow', testReturn(drawn + 312.4))
+    onTap = arrayGet(arrayGet(testControls(model), 0), 1)
+    onTap()
+    unittestDeepEqual(unittestMockEnd(), [['systemLog', ['move {"ms":312}']]])
+
+    # The player tapped
+    view = {'phase': 'draw', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'tapped': true, 'ms': 312, 'gain': 0}
+    unittestDeepEqual(testOutline(quickDrawRender(testPhone(view))), [ \
+        'div.duel.tapped', \
+        '  div.duel-word "312 ms"' \
+    ])
+endfunction
+unittestRunTest('testQuickDrawRender_phone')
+
+
+#
+# Snakes
+#
+
+
+function testSnakesRender_main():
+    view = {'columns': 36, 'rows': 20, 'snakes': [[[12, 6], [11, 6], [10, 6]], [], [[25, 4], [26, 4]]], 'apples': [[0, 15]], 'frenzy': false}
+    unittestDeepEqual(testOutline(snakesRender(testMain(view))), [ \
+        'svg.snakes viewBox=0 0 360 200', \
+        '  text.apple x=5 y=155.5 "🍎"', \
+        '  polyline.snake points=125 65 115 65 105 65 stroke=#ff4d5e', \
+        '  circle cx=125 cy=65 r=7 fill=#ff4d5e', \
+        '  text.snake-head x=125 y=65.5 "🦊"', \
+        '  polyline.snake points=255 45 265 45 stroke=#ffc21a', \
+        '  circle cx=255 cy=45 r=7 fill=#ffc21a', \
+        '  text.snake-head x=255 y=45.5 "🐱"' \
+    ])
+
+    # The last seconds
+    view = {'columns': 36, 'rows': 20, 'snakes': [[], [], []], 'apples': [], 'frenzy': true}
+    unittestDeepEqual(testOutline(snakesRender(testMain(view))), ['svg.snakes.frenzy viewBox=0 0 360 200'])
+endfunction
+unittestRunTest('testSnakesRender_main')
+
+
+async function testSnakesRender_phone():
+    game = testPhone({'alive': true}, {'waiting': []})
+    unittestDeepEqual(testOutline(snakesRender(game)), [ \
+        'div.steer style=--p: #ff4d5e', \
+        '  span.steer-up "▲"', \
+        '  span.steer-right "▶"', \
+        '  span.steer-down "▼"', \
+        '  span.steer-left "◀"', \
+        '  span.steer-middle "🦊"', \
+        '  mobstiq-swipe id=swipe tap=tap @swipe' \
+    ])
+    unittestDeepEqual( \
+        testUse(snakesRender(game), {'documentInputValue': {'swipe': 1}}), \
+        ['swipe => documentInputValue ["swipe"], move {"turn":1}'] \
+    )
+
+    # Crashed
+    unittestDeepEqual(testOutline(snakesRender(testMain({'alive': false}, {'seat': 1}))), [ \
+        'div.steer.crashed style=--p: #2f8dff', \
+        '  span.steer-up "▲"', \
+        '  span.steer-right "▶"', \
+        '  span.steer-down "▼"', \
+        '  span.steer-left "◀"', \
+        '  span.steer-middle "💥"' \
+    ])
+endfunction
+unittestRunTest('testSnakesRender_phone')

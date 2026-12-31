@@ -1,0 +1,73 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# The number of guesses, and the letters in a word
+wordRaceGuesses = 6
+wordRaceLetters = 5
+
+
+# Render Word Race
+function wordRaceRender(game):
+    view = objectGet(game, 'view')
+    word = objectGet(view, 'word')
+    answer = if(word != null, uiDiv('word pop', word))
+    round = uiRound('Word', objectGet(view, 'round'), objectGet(view, 'rounds'), if(objectGet(view, 'round') == objectGet(view, 'rounds'), 2, 1))
+
+    # The main screen doesn't show what anyone guessed
+    if objectHas(view, 'marks'):
+        stages = []
+        for marks, seat in objectGet(view, 'marks'):
+            guesses = []
+            for guessMarks in marks:
+                arrayPush(guesses, {'word': '     ', 'marks': guessMarks})
+            endfor
+            arrayPush(stages, [uiDiv('ocean-name', uiPlayer(game, seat)), wordRaceBoard(guesses, '')])
+        endfor
+        return uiDiv('race-main', [round, answer, uiStages(stages, if(arrayLength(stages) <= 4, null, 4))])
+    endif
+
+    # The best mark of each letter
+    guesses = objectGet(view, 'guesses')
+    letters = {}
+    for guess in guesses:
+        index = 0
+        while index < wordRaceLetters:
+            letter = stringLower(stringSlice(objectGet(guess, 'word'), index, index + 1))
+            mark = stringSlice(objectGet(guess, 'marks'), index, index + 1)
+            if mark == 'g' || !objectHas(letters, letter) || objectGet(letters, letter) == 'x':
+                objectSet(letters, letter, mark)
+            endif
+            index = index + 1
+        endwhile
+    endfor
+    isGuessing = objectGet(view, 'guessing') && objectHas(game, 'moveFn')
+    typed = if(isGuessing, uiLocal(game, 'typed', ''), '')
+    onGuess = if(stringLength(typed) == wordRaceLetters, uiMove(game, {'word': typed}))
+    return [ \
+        answer, \
+        wordRaceBoard(guesses, typed), \
+        if(isGuessing, uiKeyboard(game, wordRaceLetters, onGuess, letters)) \
+    ]
+endfunction
+
+
+# The guesses, and what's typed
+function wordRaceBoard(guesses, typed):
+    cells = []
+    row = 0
+    while row < wordRaceGuesses:
+        guess = if(row < arrayLength(guesses), arrayGet(guesses, row))
+        word = if(guess != null, objectGet(guess, 'word'), if(row == arrayLength(guesses), typed, ''))
+        index = 0
+        while index < wordRaceLetters:
+            mark = if(guess != null, ' ' + stringSlice(objectGet(guess, 'marks'), index, index + 1), '')
+            arrayPush(cells, uiCell('tile-letter' + mark, stringUpper(uiSlice(word, index, index + 1))))
+            index = index + 1
+        endwhile
+        row = row + 1
+    endwhile
+    return uiBoard('wordRace', wordRaceLetters, cells)
+endfunction

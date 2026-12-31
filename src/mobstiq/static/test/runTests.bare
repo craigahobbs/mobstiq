@@ -2,12 +2,18 @@
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
 include <unittest.bare>
+include <unittestMock.bare>
 
 
 # Start coverage
 unittestCoverageStart()
 
 # Test includes
+include 'testUI.bare'
+include 'testGamesAction.bare'
+include 'testGamesClassics.bare'
+include 'testGamesParty.bare'
+include 'testGamesTable.bare'
 include 'testMobstiq.bare'
 
 # Stop coverage
@@ -16,5 +22,5 @@ unittestCoverageStop()
 # Test report
 return unittestReport({ \
     'coverageExclude': ['runTests.bare'], \
-    'coverageMin': 5 \
+    'coverageMin': 100 \
 })

@@ -1,0 +1,49 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+minesColors = ['', '#5aa9ff', '#4be08a', '#ff7b7b', '#c58bff', '#ffb14a', '#3fe0e0', '#ffffff', '#ffffff']
+
+
+# Render Minefield. On a phone, the player chooses if their taps dig or flag.
+function minesRender(game):
+    view = objectGet(game, 'view')
+    isFlagging = uiLocal(game, 'flagging', false)
+    isResting = objectGet(view, 'resting')
+    cells = []
+    for count, cell in objectGet(view, 'cells'):
+        class = 'mine-cell'
+        elem = null
+        onClick = null
+        style = null
+        if count == null || count == 'flag':
+            elem = if(count == 'flag', '🚩')
+            if !isResting && (isFlagging || count == null):
+                onClick = uiMove(game, if(isFlagging, {'flag': cell}, {'dig': cell}))
+            endif
+        elif count == 'mine':
+            class = 'mine-cell boom'
+            elem = '💣'
+        else:
+            class = 'mine-cell clear'
+            elem = if(count, count)
+            style = 'color: ' + arrayGet(minesColors, count)
+        endif
+        arrayPush(cells, uiCell(class, elem, onClick, style))
+    endfor
+    board = uiBoard('mines' + if(isResting, ' resting', ''), objectGet(view, 'columns'), cells)
+    lives = if(objectGet(view, 'lives') != null, uiDiv('lives', stringRepeat('❤️', objectGet(view, 'lives'))))
+    if !objectHas(game, 'moveFn'):
+        return [lives, board]
+    endif
+    return [ \
+        lives, \
+        board, \
+        uiDiv('buttons', [ \
+            uiButton('button' + if(isFlagging, ' off', ''), '⛏️ Dig', uiSetLocal(game, 'flagging', false)), \
+            uiButton('button' + if(isFlagging, '', ' off'), '🚩 Flag', uiSetLocal(game, 'flagging', true)) \
+        ]) \
+    ]
+endfunction

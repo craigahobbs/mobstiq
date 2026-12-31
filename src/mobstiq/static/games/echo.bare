@@ -1,0 +1,47 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+echoSounds = ['noteC4', 'noteE4', 'noteG4', 'noteC5']
+
+
+# Render Echo
+function echoRender(game):
+    view = objectGet(game, 'view')
+    pads = []
+    if objectHas(game, 'seat'):
+        # The player's pads
+        isPlaying = objectGet(view, 'playing')
+        for pad in [0, 1, 2, 3]:
+            onTap = if(isPlaying && objectHas(game, 'moveFn'), systemPartial(echoOnTap, game, pad))
+            arrayPush(pads, uiButton('pad pad' + pad, null, onTap, null, 'pointerdown'))
+        endfor
+        note = if(objectGet(view, 'phase') == 'repeat', objectGet(view, 'taps') + ' of ' + objectGet(view, 'length'), 'Pattern of ' + objectGet(view, 'length'))
+        return [ \
+            uiDiv('note', [note, if(objectGet(view, 'missed'), uiSpan('note', ' · Last chance!'))]), \
+            uiDiv('pads', pads) \
+        ]
+    endif
+
+    # The pattern, and how everyone's doing
+    for pad in [0, 1, 2, 3]:
+        arrayPush(pads, uiDiv('pad pad' + pad + if(objectGet(view, 'lit') == pad, ' lit', '')))
+    endfor
+    rows = []
+    for tap in objectGet(view, 'taps'):
+        right = objectGet(tap, 'right')
+        count = objectGet(tap, 'taps')
+        progress = if(right == null, stringRepeat('●', count) + stringRepeat('○', objectGet(view, 'length') - count), if(right, '✅', '❌'))
+        arrayPush(rows, uiPlayer(game, objectGet(tap, 'seat'), '', uiSpan('note', progress)))
+    endfor
+    return uiDiv('echo-main', [uiDiv('stage', uiDiv('pads', pads)), uiDiv('rows', rows)])
+endfunction
+
+
+async function echoOnTap(game, pad):
+    windowPlaySound(arrayGet(echoSounds, pad))
+    moveFn = objectGet(game, 'moveFn')
+    moveFn({'pad': pad})
+endfunction

@@ -1,0 +1,26 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Reversi
+function reversiRender(game):
+    view = objectGet(game, 'view')
+    moves = objectGet(view, 'moves')
+    flipped = objectGet(view, 'flipped')
+    cells = []
+    for seat, cell in objectGet(view, 'cells'):
+        disc = null
+        onClick = null
+        if seat != null:
+            class = if(cell == objectGet(view, 'last'), ' last pop', if(arrayIndexOf(flipped, cell) != -1, ' flip', ''))
+            disc = uiSpan('disc' + class, null, '--p: ' + uiColor(seat))
+        elif arrayIndexOf(moves, cell) != -1:
+            disc = uiSpan('hint', null, '--p: ' + uiColor(arrayGet(objectGet(game, 'waiting'), 0)))
+            onClick = uiMove(game, {'cell': cell})
+        endif
+        arrayPush(cells, uiCell('felt' + uiAdvice(game, 'cell', cell), disc, onClick))
+    endfor
+    return uiBoard('reversi', 8, cells)
+endfunction

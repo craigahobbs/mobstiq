@@ -1,0 +1,101 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+impostorResults = { \
+    'caught': 'The crew wins!', \
+    'escaped': 'The impostor got away with it!', \
+    'guessed': 'The impostor guessed the word!' \
+}
+
+
+# Render Impostor
+function impostorRender(game):
+    view = objectGet(game, 'view')
+    phase = objectGet(view, 'phase')
+    isPhone = objectHas(game, 'seat')
+    round = uiRound('Round', objectGet(view, 'round'), objectGet(view, 'rounds'))
+
+    # The end of a round?
+    if phase == 'reveal':
+        return uiDiv('quiz', [ \
+            round, \
+            uiDiv('title', objectGet(impostorResults, objectGet(view, 'result'))), \
+            uiDiv('question', ['The word was ', uiSpan('secret-word', objectGet(view, 'word'))]), \
+            impostorVotes(game) \
+        ])
+    endif
+
+    # What the player knows
+    if isPhone:
+        isSecret = objectGet(view, 'secret')
+        card = uiDiv('secret' + if(isSecret, ' danger', ''), [ \
+            uiDiv('note', objectGet(view, 'category')), \
+            uiDiv('secret-word', if(isSecret, '🤫 You\'re the impostor!', objectGet(view, 'word'))), \
+            uiDiv('note', if(isSecret, 'Blend in. Figure out the word.', 'Don\'t let the impostor know the word!')) \
+        ])
+    else:
+        card = uiDiv('question', ['The category is ', uiSpan('secret-word', objectGet(view, 'category'))])
+    endif
+
+    # What everyone's doing
+    action = null
+    isAnswering = objectGet(view, 'answering') && objectHas(game, 'moveFn')
+    if phase == 'clue' && isAnswering:
+        action = uiButton('button big', 'I said it!', uiMove(game, {'done': true}))
+    elif phase == 'clue':
+        action = uiDiv('speaker pop', ['🗣️ ', uiPlayer(game, objectGet(view, 'speaker'))])
+    elif phase == 'vote' && isAnswering:
+        action = [uiDiv('heading', 'Who is it?'), impostorPlayers(game)]
+    elif phase == 'vote' && !isPhone:
+        action = uiDiv('huge bounce', '🕵️')
+    elif phase == 'guess' && isAnswering:
+        words = []
+        for word, guess in objectGet(view, 'choices'):
+            arrayPush(words, uiButton('option', word, uiMove(game, {'guess': guess})))
+        endfor
+        action = uiDiv('options two', words)
+    elif phase == 'guess':
+        action = impostorVotes(game)
+    endif
+    return uiDiv('quiz', [round, card, action])
+endfunction
+
+
+# The players that can be voted for
+function impostorPlayers(game):
+    elems = []
+    for player, seat in objectGet(game, 'players'):
+        if seat != objectGet(game, 'seat') && !objectGet(player, 'gone'):
+            arrayPush(elems, uiPlayer(game, seat, '', null, uiMove(game, {'vote': seat})))
+        endif
+    endfor
+    return uiDiv('players', elems)
+endfunction
+
+
+# Who voted for who
+function impostorVotes(game):
+    view = objectGet(game, 'view')
+    impostor = objectGet(view, 'impostor')
+    voters = {}
+    for vote in objectGet(view, 'votes'):
+        key = '' + objectGet(vote, 'vote')
+        objectSet(voters, key, arrayExtend(objectGet(voters, key, []), [objectGet(vote, 'seat')]))
+    endfor
+    rows = []
+    seat = 0
+    while seat < arrayLength(objectGet(game, 'players')):
+        if seat == impostor || objectHas(voters, '' + seat):
+            isImpostor = seat == impostor
+            arrayPush(rows, uiPlayer(game, seat, if(isImpostor, 'loser', ''), [ \
+                if(isImpostor, uiSpan('note', '🤫 impostor')), \
+                uiAvatars(game, objectGet(voters, '' + seat, [])) \
+            ]))
+        endif
+        seat = seat + 1
+    endwhile
+    return uiDiv('rows', rows)
+endfunction

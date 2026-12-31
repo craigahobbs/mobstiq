@@ -1,0 +1,447 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../ui.bare'
+include 'testHelpers.bare'
+
+
+#
+# Elements
+#
+
+
+function testUiElem():
+    unittestDeepEqual(uiElem('text'), {'text': 'text'})
+    unittestDeepEqual(uiElem(7), {'text': '7'})
+    unittestDeepEqual(uiElem(['text', null, uiDiv('box')]), [{'text': 'text'}, null, uiDiv('box')])
+    unittestEqual(uiElem(null), null)
+endfunction
+unittestRunTest('testUiElem')
+
+
+async function testUiButton():
+    onClick = testOnEvent('click')
+    buttons = [ \
+        uiButton('button', 'Go', onClick), \
+        uiButton('button', 'Tap', onClick, '--p: red', 'pointerdown'), \
+        uiButton('button', 'No', null) \
+    ]
+    unittestDeepEqual(testOutline(buttons), [ \
+        'button.button @click "Go"', \
+        'button.button style=--p: red @pointerdown "Tap"', \
+        'button.button disabled=disabled "No"' \
+    ])
+
+    # A button that's disabled doesn't have a function
+    unittestEqual(arrayLength(testControls(buttons)), 2)
+endfunction
+unittestRunTest('testUiButton')
+
+
+async function testUiInput():
+    onEnter = testOnEvent('enter')
+    unittestMockAll({'documentInputValue': {'typed': 'What was typed', 'empty': ''}})
+    inputs = [ \
+        uiInput('new', 'Value', 'Placeholder', 20, onEnter), \
+        uiInput('typed', 'Value', 'Placeholder', 20, onEnter), \
+        uiInput('empty', 'Value', 'Placeholder', 20, onEnter) \
+    ]
+    unittestMockEnd()
+    unittestDeepEqual(testOutline(inputs), [ \
+        'input.input autocomplete=off enterkeyhint=send id=new maxlength=20 placeholder=Placeholder value=Value @keyup', \
+        'input.input autocomplete=off enterkeyhint=send id=typed maxlength=20 placeholder=Placeholder value=What was typed @keyup', \
+        'input.input autocomplete=off enterkeyhint=send id=empty maxlength=20 placeholder=Placeholder value= @keyup' \
+    ])
+    unittestDeepEqual(testUse(arrayGet(inputs, 0)), ['keyup => enter'])
+
+    # Other keys do nothing
+    unittestMockAll()
+    uiInputOnKeyup(onEnter, 65)
+    unittestDeepEqual(unittestMockEnd(), [])
+endfunction
+unittestRunTest('testUiInput')
+
+
+async function testUiSwipe():
+    game = testPhone({})
+    unittestDeepEqual(testOutline([uiSwipe(game, 'turn', true), uiSwipe(game, 'slide', false)]), [ \
+        'mobstiq-swipe id=swipe tap=tap @swipe', \
+        'mobstiq-swipe id=swipe @swipe' \
+    ])
+    unittestDeepEqual( \
+        testUse(uiSwipe(game, 'turn', true), {'documentInputValue': {'swipe': 3}}), \
+        ['swipe => documentInputValue ["swipe"], move {"turn":3}'] \
+    )
+endfunction
+unittestRunTest('testUiSwipe')
+
+
+async function testUiOnValue():
+    # The move that's passed in doesn't change
+    move = {'color': 'red'}
+    unittestMockAll({'documentInputValue': {'pad': '[1, 2]'}})
+    uiOnValue(testPhone({}), 'pad', move, 'points', true)
+    uiOnValue(testPhone({}), 'pad', move, 'points', false)
+    unittestDeepEqual(unittestMockEnd(), [ \
+        ['documentInputValue', ['pad']], \
+        ['systemLog', ['move {"color":"red","points":[1,2]}']], \
+        ['documentInputValue', ['pad']], \
+        ['systemLog', ['move {"color":"red","points":"[1, 2]"}']] \
+    ])
+    unittestDeepEqual(move, {'color': 'red'})
+endfunction
+unittestRunTest('testUiOnValue')
+
+
+function testUiSlice():
+    unittestEqual(uiSlice('hello', 1, 3), 'el')
+    unittestEqual(uiSlice('hello', 4, 7), 'o')
+    unittestEqual(uiSlice('hello', 7, 9), '')
+endfunction
+unittestRunTest('testUiSlice')
+
+
+async function testUiKeyboard():
+    game = testPhone({}, {'local': {'typed': 'ab'}})
+    unittestDeepEqual(testOutline(uiKeyboard(game, 3, testOnEvent('enter'), {'q': 'g', 'm': 'x'})), [ \
+        'div.keyboard', \
+        '  div.keys', \
+        '    button.key.g data-key=q @pointerdown "Q"', \
+        '    button.key data-key=w @pointerdown "W"', \
+        '    button.key data-key=e @pointerdown "E"', \
+        '    button.key data-key=r @pointerdown "R"', \
+        '    button.key data-key=t @pointerdown "T"', \
+        '    button.key data-key=y @pointerdown "Y"', \
+        '    button.key data-key=u @pointerdown "U"', \
+        '    button.key data-key=i @pointerdown "I"', \
+        '    button.key data-key=o @pointerdown "O"', \
+        '    button.key data-key=p @pointerdown "P"', \
+        '  div.keys', \
+        '    button.key data-key=a @pointerdown "A"', \
+        '    button.key data-key=s @pointerdown "S"', \
+        '    button.key data-key=d @pointerdown "D"', \
+        '    button.key data-key=f @pointerdown "F"', \
+        '    button.key data-key=g @pointerdown "G"', \
+        '    button.key data-key=h @pointerdown "H"', \
+        '    button.key data-key=j @pointerdown "J"', \
+        '    button.key data-key=k @pointerdown "K"', \
+        '    button.key data-key=l @pointerdown "L"', \
+        '  div.keys', \
+        '    button.key.wide data-key=enter @pointerdown "✓"', \
+        '    button.key data-key=z @pointerdown "Z"', \
+        '    button.key data-key=x @pointerdown "X"', \
+        '    button.key data-key=c @pointerdown "C"', \
+        '    button.key data-key=v @pointerdown "V"', \
+        '    button.key data-key=b @pointerdown "B"', \
+        '    button.key data-key=n @pointerdown "N"', \
+        '    button.key.x data-key=m @pointerdown "M"', \
+        '    button.key.wide data-key=backspace @pointerdown "⌫"' \
+    ])
+    unittestDeepEqual(testUse(uiKeyboard(game, 3, testOnEvent('enter'))), [ \
+        'Q => local typed "abq"', \
+        'W => local typed "abw"', \
+        'E => local typed "abe"', \
+        'R => local typed "abr"', \
+        'T => local typed "abt"', \
+        'Y => local typed "aby"', \
+        'U => local typed "abu"', \
+        'I => local typed "abi"', \
+        'O => local typed "abo"', \
+        'P => local typed "abp"', \
+        'A => local typed "aba"', \
+        'S => local typed "abs"', \
+        'D => local typed "abd"', \
+        'F => local typed "abf"', \
+        'G => local typed "abg"', \
+        'H => local typed "abh"', \
+        'J => local typed "abj"', \
+        'K => local typed "abk"', \
+        'L => local typed "abl"', \
+        '✓ => enter', \
+        'Z => local typed "abz"', \
+        'X => local typed "abx"', \
+        'C => local typed "abc"', \
+        'V => local typed "abv"', \
+        'B => local typed "abb"', \
+        'N => local typed "abn"', \
+        'M => local typed "abm"', \
+        '⌫ => local typed "a"' \
+    ])
+endfunction
+unittestRunTest('testUiKeyboard')
+
+
+async function testUiKeyboard_limits():
+    # There's nothing to delete, or to enter
+    keyboard = uiKeyboard(testPhone({}), 3)
+    unittestEqual(arrayLength(testControls(keyboard)), 26)
+
+    # There's no room for another letter
+    keyboard = uiKeyboard(testPhone({}, {'local': {'typed': 'abc'}}), 3)
+    unittestDeepEqual(testUse(keyboard), ['⌫ => local typed "ab"'])
+endfunction
+unittestRunTest('testUiKeyboard_limits')
+
+
+#
+# Moves
+#
+
+
+async function testUiMove():
+    unittestEqual(uiMove(testMain({}), {'cell': 1}), null)
+    onMove = uiMove(testPhone({}), {'cell': 1})
+    unittestMockAll()
+    onMove(14, 7, 30, 30)
+    unittestDeepEqual(unittestMockEnd(), [['systemLog', ['move {"cell":1}']]])
+endfunction
+unittestRunTest('testUiMove')
+
+
+function testUiIsWaiting():
+    unittestEqual(uiIsWaiting(testPhone({})), true)
+    unittestEqual(uiIsWaiting(testPhone({}, {'waiting': [1]})), false)
+    unittestEqual(uiIsWaiting(testMain({}, {'waiting': [0]})), false)
+endfunction
+unittestRunTest('testUiIsWaiting')
+
+
+function testUiAdvice():
+    game = testPhone({}, {'hint': {'from': 0, 'to': 9}})
+    unittestEqual(uiAdvice(game, 'from', 0), ' advice')
+    unittestEqual(uiAdvice(game, 'from', 9), '')
+    unittestEqual(uiAdvice(game, 'to', 9), ' advice')
+    unittestEqual(uiAdvice(game, 'cell', 9), '')
+    unittestEqual(uiAdvice(testPhone({}), 'from', 0), '')
+endfunction
+unittestRunTest('testUiAdvice')
+
+
+function testUiLocal():
+    game = testMain({}, {'local': {'selected': 3}})
+    unittestEqual(uiLocal(game, 'selected'), 3)
+    unittestEqual(uiLocal(game, 'typed'), null)
+    unittestEqual(uiLocal(game, 'typed', ''), '')
+endfunction
+unittestRunTest('testUiLocal')
+
+
+#
+# Players
+#
+
+
+function testUiColor():
+    unittestEqual(uiColor(0), '#ff4d5e')
+    unittestEqual(uiColor(11), '#d5dbe6')
+    unittestEqual(uiColor(12), '#ff4d5e')
+endfunction
+unittestRunTest('testUiColor')
+
+
+async function testUiPlayer():
+    game = testMain({})
+    unittestEqual(uiName(game, 1), 'Bob')
+    players = [ \
+        uiPlayer(game, 0), \
+        uiPlayer(game, 1, 'waiting', uiSpan('points', 3)), \
+        uiPlayer(game, 2, '', null, testOnEvent('click')), \
+        uiAvatars(game, [2, 0], 'small') \
+    ]
+    unittestDeepEqual(testOutline(players), [ \
+        'div.player style=--p: #ff4d5e', \
+        '  span.avatar style=--p: #ff4d5e "🦊"', \
+        '  span.player-name "Ann"', \
+        'div.player.waiting style=--p: #2f8dff', \
+        '  span.avatar style=--p: #2f8dff "🐸"', \
+        '  span.player-name "Bob"', \
+        '  span.points "3"', \
+        'button.player style=--p: #ffc21a @click', \
+        '  span.avatar style=--p: #ffc21a "🐱"', \
+        '  span.player-name "Cat"', \
+        'span.avatars', \
+        '  span.avatar.small style=--p: #ffc21a "🐱"', \
+        '  span.avatar.small style=--p: #ff4d5e "🦊"' \
+    ])
+    unittestDeepEqual(testUse(players), ['🐱 Cat => click'])
+endfunction
+unittestRunTest('testUiPlayer')
+
+
+#
+# Game pieces
+#
+
+
+async function testUiBoard():
+    board = uiBoard('small', 2, [uiCell('one', 1), uiCell('two', 2, testOnEvent('click'), 'color: red'), uiCell('three', null)])
+    unittestDeepEqual(testOutline(board), [ \
+        'div.board.small style=--columns: 2; --rows: 2', \
+        '  div.cell.one "1"', \
+        '  button.cell.two style=color: red @click "2"', \
+        '  div.cell.three' \
+    ])
+    unittestDeepEqual(testUse(board), ['2 => click'])
+endfunction
+unittestRunTest('testUiBoard')
+
+
+function testUiStages():
+    unittestDeepEqual(testOutline(uiStages(['A', uiDiv('b')])), [ \
+        'div.stages style=--columns: 2', \
+        '  div.stage "A"', \
+        '  div.stage', \
+        '    div.b' \
+    ])
+    unittestDeepEqual(testOutline(uiStages(['A'], 3)), [ \
+        'div.stages style=--columns: 3', \
+        '  div.stage "A"' \
+    ])
+endfunction
+unittestRunTest('testUiStages')
+
+
+async function testUiDie():
+    dice = [uiDie(0, 'roll'), uiDie(1), uiDie(6, 'held', testOnEvent('click'))]
+    unittestDeepEqual(testOutline(dice), [ \
+        'div.die.hidden.roll "?"', \
+        'div.die', \
+        '  svg.pips viewBox=0 0 100 100', \
+        '    circle cx=50 cy=50 r=10', \
+        'button.die.held @click', \
+        '  svg.pips viewBox=0 0 100 100', \
+        '    circle cx=25 cy=25 r=10', \
+        '    circle cx=75 cy=25 r=10', \
+        '    circle cx=25 cy=50 r=10', \
+        '    circle cx=75 cy=50 r=10', \
+        '    circle cx=25 cy=75 r=10', \
+        '    circle cx=75 cy=75 r=10' \
+    ])
+    unittestDeepEqual(testUse(dice), ['click => click'])
+endfunction
+unittestRunTest('testUiDie')
+
+
+async function testUiCard():
+    cards = [uiCard('10H'), uiCard('AS', 'dim'), uiCard('QD', '', testOnEvent('click')), uiCard('2C')]
+    unittestDeepEqual(testOutline(cards), [ \
+        'div.card.red', \
+        '  span.rank "10"', \
+        '  span.suit "♥"', \
+        'div.card.dim', \
+        '  span.rank "A"', \
+        '  span.suit "♠"', \
+        'button.card.red @click', \
+        '  span.rank "Q"', \
+        '  span.suit "♦"', \
+        'div.card', \
+        '  span.rank "2"', \
+        '  span.suit "♣"' \
+    ])
+    unittestDeepEqual(testUse(cards), ['Q ♦ => click'])
+endfunction
+unittestRunTest('testUiCard')
+
+
+async function testUiChoices():
+    # The main screen
+    choices = ['Red', 'Green']
+    unittestDeepEqual(testOutline(uiChoices(testMain({}), choices)), [ \
+        'div.choices', \
+        '  button.choice.choice0 disabled=disabled', \
+        '    span.choice-shape "▲"', \
+        '    span.choice-text "Red"', \
+        '  button.choice.choice1 disabled=disabled', \
+        '    span.choice-shape "◆"', \
+        '    span.choice-text "Green"' \
+    ])
+    unittestDeepEqual(testOutline(uiChoices(testMain({}), choices, null, 1, [[2], [0, 1]])), [ \
+        'div.choices', \
+        '  button.choice.choice0.wrong disabled=disabled', \
+        '    span.choice-shape "▲"', \
+        '    span.choice-text "Red"', \
+        '    span.avatars', \
+        '      span.avatar style=--p: #ffc21a "🐱"', \
+        '  button.choice.choice1.right disabled=disabled', \
+        '    span.choice-shape "◆"', \
+        '    span.choice-text "Green"', \
+        '    span.avatars', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.avatar style=--p: #2f8dff "🐸"' \
+    ])
+
+    # A phone, before and after the player picks one
+    unittestDeepEqual(testOutline(uiChoices(testPhone({}), choices)), [ \
+        'div.choices', \
+        '  button.choice.choice0 @click', \
+        '    span.choice-shape "▲"', \
+        '    span.choice-text "Red"', \
+        '  button.choice.choice1 @click', \
+        '    span.choice-shape "◆"', \
+        '    span.choice-text "Green"' \
+    ])
+    unittestDeepEqual(testUse(uiChoices(testPhone({}), choices)), [ \
+        '▲ Red => move {"choice":0}', \
+        '◆ Green => move {"choice":1}' \
+    ])
+    unittestDeepEqual(testOutline(uiChoices(testPhone({}, {'waiting': [1]}), choices, 0)), [ \
+        'div.choices', \
+        '  button.choice.choice0.picked disabled=disabled', \
+        '    span.choice-shape "▲"', \
+        '    span.choice-text "Red"', \
+        '  button.choice.choice1.wrong disabled=disabled', \
+        '    span.choice-shape "◆"', \
+        '    span.choice-text "Green"' \
+    ])
+    unittestDeepEqual(testOutline(uiChoices(testPhone({}, {'waiting': []}), choices, 0, 1)), [ \
+        'div.choices', \
+        '  button.choice.choice0.wrong.picked disabled=disabled', \
+        '    span.choice-shape "▲"', \
+        '    span.choice-text "Red"', \
+        '  button.choice.choice1.right disabled=disabled', \
+        '    span.choice-shape "◆"', \
+        '    span.choice-text "Green"' \
+    ])
+endfunction
+unittestRunTest('testUiChoices')
+
+
+function testUiGain():
+    unittestDeepEqual(testOutline([uiGain(5), uiGain(-2), uiGain(0), uiGain(null)]), [ \
+        'div.gain.good "+5"', \
+        'div.gain "-2"', \
+        'div.gain "No points"', \
+        'div.gain "No points"' \
+    ])
+endfunction
+unittestRunTest('testUiGain')
+
+
+function testUiRound():
+    unittestDeepEqual(testOutline([uiRound('Round', 1, 3), uiRound('Round', 2, 3, 1), uiRound('Round', 3, 3, 2)]), [ \
+        'div.round "Round 1 of 3"', \
+        'div.round "Round 2 of 3"', \
+        'div.round', \
+        '  "Round 3 of 3"', \
+        '  span.multiple "2× points!"' \
+    ])
+endfunction
+unittestRunTest('testUiRound')
+
+
+function testUiTimer():
+    unittestEqual(uiTimer({'now': 1000}), null)
+    unittestDeepEqual(testOutline(uiTimer({'now': 1000, 'deadline': 3500, 'duration': 3000})), [ \
+        'div.timer', \
+        '  div.timer-left style=animation-duration: 3000ms; animation-delay: -500ms' \
+    ])
+
+    # The clocks can be off by a little
+    unittestDeepEqual(testOutline(uiTimer({'now': 1000, 'deadline': 4100, 'duration': 3000})), [ \
+        'div.timer', \
+        '  div.timer-left style=animation-duration: 3000ms; animation-delay: -0ms' \
+    ])
+endfunction
+unittestRunTest('testUiTimer')

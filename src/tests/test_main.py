@@ -9,7 +9,7 @@ import unittest.mock
 
 import chisel
 from mobstiq.__main__ import main as main_main
-from mobstiq.main import main
+from mobstiq.main import SERVER_ARGS, main
 
 from .util import create_test_files
 
@@ -63,16 +63,16 @@ class TestMain(unittest.TestCase):
             serve_args, serve_kwargs = mock_serve.call_args
             application_wrap = serve_args[0]
             self.assertTrue(callable(application_wrap))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             start_response_calls = []
             def start_response(status, response_headers):
                 start_response_calls.append((status, response_headers))
-            environ = chisel.Context.create_environ('GET', '/getServiceURL')
+            environ = chisel.Context.create_environ('GET', '/getServiceURL', environ={'SERVER_PORT': '8080'})
             response = json.loads(application_wrap(environ, start_response)[0].decode('utf-8'))
 
             self.assertListEqual(start_response_calls, [('200 OK', [('Content-Type', 'application/json')])])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
+            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080/play'})
 
             self.assertEqual(
                 stdout.getvalue(),
@@ -115,16 +115,16 @@ mobstiq: Serving at http://127.0.0.1:8080/ ...
             serve_args, serve_kwargs = mock_serve.call_args
             application_wrap = serve_args[0]
             self.assertTrue(callable(application_wrap))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             start_response_calls = []
             def start_response(status, response_headers):
                 start_response_calls.append((status, response_headers))
-            environ = chisel.Context.create_environ('GET', '/getServiceURL')
+            environ = chisel.Context.create_environ('GET', '/getServiceURL', environ={'SERVER_PORT': '8080'})
             response = json.loads(application_wrap(environ, start_response)[0].decode('utf-8'))
 
             self.assertListEqual(start_response_calls, [('200 OK', [('Content-Type', 'application/json')])])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
+            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080/play'})
 
             self.assertEqual(
                 stdout.getvalue(),
@@ -162,16 +162,16 @@ mobstiq: Serving at http://127.0.0.1:8080/ ...
             serve_args, serve_kwargs = mock_serve.call_args
             application_wrap = serve_args[0]
             self.assertTrue(callable(application_wrap))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             start_response_calls = []
             def start_response(status, response_headers):
                 start_response_calls.append((status, response_headers))
-            environ = chisel.Context.create_environ('GET', '/getServiceURL')
+            environ = chisel.Context.create_environ('GET', '/getServiceURL', environ={'SERVER_PORT': '8080'})
             response = json.loads(application_wrap(environ, start_response)[0].decode('utf-8'))
 
             self.assertListEqual(start_response_calls, [('200 OK', [('Content-Type', 'application/json')])])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
+            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080/play'})
 
             self.assertEqual(
                 stdout.getvalue(),
@@ -212,16 +212,16 @@ mobstiq: Serving at http://127.0.0.1:8080/ ...
             serve_args, serve_kwargs = mock_serve.call_args
             application_wrap = serve_args[0]
             self.assertTrue(callable(application_wrap))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             start_response_calls = []
             def start_response(status, response_headers):
                 start_response_calls.append((status, response_headers))
-            environ = chisel.Context.create_environ('GET', '/getServiceURL')
+            environ = chisel.Context.create_environ('GET', '/getServiceURL', environ={'SERVER_PORT': '8080'})
             response = json.loads(application_wrap(environ, start_response)[0].decode('utf-8'))
 
             self.assertListEqual(start_response_calls, [('200 OK', [('Content-Type', 'application/json')])])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
+            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080/play'})
 
             self.assertEqual(
                 stdout.getvalue(),
@@ -262,16 +262,16 @@ mobstiq: Serving at http://127.0.0.1:8080/ ...
             serve_args, serve_kwargs = mock_serve.call_args
             application_wrap = serve_args[0]
             self.assertTrue(callable(application_wrap))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             start_response_calls = []
             def start_response(status, response_headers):
                 start_response_calls.append((status, response_headers))
-            environ = chisel.Context.create_environ('GET', '/getServiceURL')
+            environ = chisel.Context.create_environ('GET', '/getServiceURL', environ={'SERVER_PORT': '8080'})
             response = json.loads(application_wrap(environ, start_response)[0].decode('utf-8'))
 
             self.assertListEqual(start_response_calls, [('200 OK', [('Content-Type', 'application/json')])])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
+            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080/play'})
 
             self.assertEqual(
                 stdout.getvalue(),
@@ -309,16 +309,16 @@ mobstiq: Serving at http://127.0.0.1:8080/ ...
             serve_args, serve_kwargs = mock_serve.call_args
             application_wrap = serve_args[0]
             self.assertTrue(callable(application_wrap))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             start_response_calls = []
             def start_response(status, response_headers):
                 start_response_calls.append((status, response_headers))
-            environ = chisel.Context.create_environ('GET', '/getServiceURL')
+            environ = chisel.Context.create_environ('GET', '/getServiceURL', environ={'SERVER_PORT': '8080'})
             response = json.loads(application_wrap(environ, start_response)[0].decode('utf-8'))
 
             self.assertListEqual(start_response_calls, [('200 OK', [('Content-Type', 'application/json')])])
-            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080'})
+            self.assertDictEqual(response, {'url': 'http://192.168.1.100:8080/play'})
 
             self.assertEqual(
                 stdout.getvalue(),
@@ -366,7 +366,7 @@ mobstiq: 200 GET /getServiceURL\x20
             mock_serve.assert_called_once()
             serve_args, serve_kwargs = mock_serve.call_args
             self.assertTrue(callable(serve_args[0]))
-            self.assertDictEqual(serve_kwargs, {'port': 8080})
+            self.assertDictEqual(serve_kwargs, {'port': 8080, **SERVER_ARGS})
 
             self.assertEqual(stdout.getvalue(), 'mobstiq: Serving at http://127.0.0.1:8080/ ...\n')
             self.assertEqual(stderr.getvalue(), '')

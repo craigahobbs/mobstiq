@@ -1,0 +1,80 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+yachtCategories = [ \
+    ['ones', 'Ones'], ['twos', 'Twos'], ['threes', 'Threes'], ['fours', 'Fours'], ['fives', 'Fives'], ['sixes', 'Sixes'], \
+    ['threeKind', '3 of a kind'], ['fourKind', '4 of a kind'], ['fullHouse', 'Full house'], ['smallStraight', 'Sm. straight'], \
+    ['largeStraight', 'Lg. straight'], ['yacht', 'Yacht!'], ['chance', 'Chance'] \
+]
+
+
+# Render Yacht
+function yachtRender(game):
+    view = objectGet(game, 'view')
+    if objectHas(view, 'last'):
+        return yachtMain(game)
+    endif
+
+    # The dice - the ones that are tapped are kept
+    dice = objectGet(view, 'dice')
+    held = objectGet(view, 'held')
+    rolls = objectGet(view, 'rolls')
+    elems = []
+    for die in [0, 1, 2, 3, 4]:
+        isHeld = arrayIndexOf(held, die) != -1
+        onClick = if(dice && rolls, uiMove(game, {'hold': die}))
+        arrayPush(elems, uiDie(if(dice, arrayGet(dice, die), 0), if(isHeld, 'held', if(dice, 'roll', '')), onClick))
+    endfor
+    isRolling = objectGet(view, 'rolling')
+
+    # The scorecard
+    card = objectGet(view, 'card')
+    options = objectGet(view, 'options')
+    categories = []
+    for category in yachtCategories:
+        name = arrayGet(category, 0)
+        isScored = objectHas(card, name)
+        score = if(isScored, objectGet(card, name), objectGet(options, name))
+        class = 'category' + if(isScored, ' scored', if(score, ' good', ''))
+        onClick = if(objectHas(options, name), uiMove(game, {'score': name}))
+        arrayPush(categories, uiButton(class, [uiSpan('category-name', arrayGet(category, 1)), uiSpan('points', score)], onClick))
+    endfor
+    bonus = objectGet(view, 'bonus')
+    arrayPush(categories, uiDiv('category scored', [uiSpan('category-name', 'Bonus'), uiSpan('points', if(bonus, bonus, '–'))]))
+    return [ \
+        uiDiv('dice', elems), \
+        uiButton('button big', if(dice, 'Roll again', 'Roll!'), if(isRolling && rolls, uiMove(game, {'roll': true}))), \
+        uiDiv('categories', categories) \
+    ]
+endfunction
+
+
+# The main screen - everyone's dice, or what they scored last
+function yachtMain(game):
+    view = objectGet(game, 'view')
+    rows = []
+    for dice, seat in objectGet(view, 'dice'):
+        last = arrayGet(objectGet(view, 'last'), seat)
+        if dice:
+            held = arrayGet(objectGet(view, 'held'), seat)
+            elems = []
+            for die, index in dice:
+                arrayPush(elems, uiDie(die, if(arrayIndexOf(held, index) != -1, 'held', '')))
+            endfor
+            elem = uiSpan('dice', elems)
+        elif last != null:
+            for category in yachtCategories:
+                if arrayGet(category, 0) == objectGet(last, 'category'):
+                    elem = uiSpan('note', arrayGet(category, 1) + ' for ' + objectGet(last, 'score'))
+                endif
+            endfor
+        else:
+            elem = uiSpan('note', '…')
+        endif
+        arrayPush(rows, uiPlayer(game, seat, '', elem))
+    endfor
+    return uiDiv('rows', rows)
+endfunction
