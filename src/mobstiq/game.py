@@ -115,6 +115,23 @@ class Game:
 
 
     #
+    # A one-player game whose INFO has "saves" is saved for its player, so that they can leave it and come back
+    #
+
+    def save(self):
+        """Get everything that it takes to come back to the game, as JSON"""
+
+
+    def load(self, save):
+        """Come back to a saved game"""
+
+
+    @staticmethod
+    def describe(save):
+        """Get where the player is in a saved game, or None if it can't be loaded"""
+
+
+    #
     # Helpers for the game's rules
     #
 
@@ -139,10 +156,16 @@ class Game:
         self.deadline = None
 
 
-    def event(self, sound=None, say=None):
-        """Play a sound, and say something, on the main screen"""
+    def event(self, sound=None, say=None, voice=None):
+        """
+        Play a sound, and say something, on the main screen. If there's a voice, it's someone in the game's story, and they interrupt
+        whoever is talking.
+        """
         self.event_count += 1
-        self.events = [*self.events[-3:], {'id': self.event_count, 'sound': sound, 'say': say}]
+        event = {'id': self.event_count, 'sound': sound, 'say': say}
+        if voice is not None:
+            event['voice'] = voice
+        self.events = [*self.events[-3:], event]
 
 
     def finish(self, winners, summary=None):

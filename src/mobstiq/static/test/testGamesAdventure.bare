@@ -1,0 +1,372 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/adventure.bare'
+include 'testHelpers.bare'
+
+
+# Create the view of a small place, with the player in the middle of the top row
+function testAdventureView(members):
+    view = { \
+        'bag': [['🗡️', 'Sword', 1, 'It is sharp.'], ['🧪', 'Potion', 2, 'It is fizzy.']], \
+        'biome': 'forest', \
+        'boat': false, \
+        'bump': null, \
+        'calm': true, \
+        'cell': 1, \
+        'coins': 12, \
+        'columns': 3, \
+        'danger': [], \
+        'goal': 'Find the sun', \
+        'ground': '#.~!_ogb?', \
+        'hp': 3, \
+        'hurt': false, \
+        'map': [[0, 2, 'forest', true], [1, 2, 'snow', false]], \
+        'maxHP': 5, \
+        'monsters': [], \
+        'note': null, \
+        'potions': 2, \
+        'step': [0, 0], \
+        'struck': [], \
+        'things': [] \
+    }
+    return if(members != null, objectAssign(view, members), view)
+endfunction
+
+
+# Get the outlines of what's on the map's ground
+function testAdventureThings(members):
+    elems = objectGet(adventureMap(testMain(testAdventureView(members))), 'elem')
+    return testOutline(arraySlice(elems, 9))
+endfunction
+
+
+#
+# The screens
+#
+
+
+function testAdventureRender_main():
+    unittestDeepEqual(testOutline(adventureRender(testMain(testAdventureView()))), [ \
+        'div.adventure.forest', \
+        '  div.adventure-map', \
+        '    div.board style=--columns: 3; --rows: 3', \
+        '      div.cell.wall', \
+        '      div.cell.ground', \
+        '      div.cell.water', \
+        '      div.cell.lava', \
+        '      div.cell.ice', \
+        '      div.cell.hollow', \
+        '      div.cell.gate', \
+        '      div.cell.block', \
+        '      div.cell.unlit', \
+        '      div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '  div.adventure-side', \
+        '    div.hearts', \
+        '      span.hearts-left "❤️❤️❤️🖤🖤"', \
+        '      span.coins "🪙 12"', \
+        '    div.goal', \
+        '      span.goal-title "Next: "', \
+        '      "Find the sun"', \
+        '    div.places', \
+        '      div.adventure.forest.here-now style=grid-column: 1; grid-row: 3', \
+        '      div.adventure.snow style=grid-column: 2; grid-row: 3', \
+        '    div.bag', \
+        '      div.bag-item', \
+        '        span.bag-emoji "🗡️"', \
+        '        div.bag-text', \
+        '          div.bag-title "Sword"', \
+        '          div.bag-use "It is sharp."', \
+        '      div.bag-item', \
+        '        span.bag-emoji "🧪"', \
+        '        div.bag-text', \
+        '          div.bag-title "Potion × 2"', \
+        '          div.bag-use "It is fizzy."' \
+    ])
+endfunction
+unittestRunTest('testAdventureRender_main')
+
+
+async function testAdventureRender_phone():
+    game = testPhone(testAdventureView())
+    unittestDeepEqual(testOutline(adventureRender(game)), [ \
+        'div.adventure.forest', \
+        '  div.adventure-bar', \
+        '    div.hearts', \
+        '      span.hearts-left "❤️❤️❤️🖤🖤"', \
+        '      span.coins "🪙 12"', \
+        '    button.button.small @click "🧪 2"', \
+        '    button.button.small @click "🎒"', \
+        '  div.adventure-map', \
+        '    div.board style=--columns: 3; --rows: 3', \
+        '      button.cell.wall @pointerdown', \
+        '      button.cell.ground @pointerdown', \
+        '      button.cell.water @pointerdown', \
+        '      button.cell.lava @pointerdown', \
+        '      button.cell.ice @pointerdown', \
+        '      button.cell.hollow @pointerdown', \
+        '      button.cell.gate @pointerdown', \
+        '      button.cell.block @pointerdown', \
+        '      button.cell.unlit @pointerdown', \
+        '      div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '  div.steer.walk style=--p: #ff4d5e', \
+        '    span.steer-up "▲"', \
+        '    span.steer-right "▶"', \
+        '    span.steer-down "▼"', \
+        '    span.steer-left "◀"', \
+        '    mobstiq-press id=press hold=hold @press' \
+    ])
+    unittestDeepEqual(testUse(adventureRender(game), {'documentInputValue': {'press': 2}}), [ \
+        '🧪 2 => move {"potion":true}', \
+        '🎒 => local selected true', \
+        'pointerdown => move {"to":0}', \
+        'pointerdown => move {"to":1}', \
+        'pointerdown => move {"to":2}', \
+        'pointerdown => move {"to":3}', \
+        'pointerdown => move {"to":4}', \
+        'pointerdown => move {"to":5}', \
+        'pointerdown => move {"to":6}', \
+        'pointerdown => move {"to":7}', \
+        'pointerdown => move {"to":8}', \
+        'press => documentInputValue ["press"], move {"step":2}' \
+    ])
+
+    # There's no potion to drink, or no need to. The pad can't be held down when there's a monster nearby.
+    game = testPhone(testAdventureView({'calm': false, 'potions': 0}))
+    unittestDeepEqual(testOutline(testFind(adventureRender(game), 'adventure-bar')), [ \
+        'div.adventure-bar', \
+        '  div.hearts', \
+        '    span.hearts-left "❤️❤️❤️🖤🖤"', \
+        '    span.coins "🪙 12"', \
+        '  button.button.small @click "🎒"' \
+    ])
+    unittestDeepEqual(testOutline(testFind(adventureRender(game), 'steer')), [ \
+        'div.steer.walk style=--p: #ff4d5e', \
+        '  span.steer-up "▲"', \
+        '  span.steer-right "▶"', \
+        '  span.steer-down "▼"', \
+        '  span.steer-left "◀"', \
+        '  mobstiq-press id=press @press' \
+    ])
+    game = testPhone(testAdventureView({'hp': 5}))
+    unittestDeepEqual(testOutline(testFind(adventureRender(game), 'adventure-bar')), [ \
+        'div.adventure-bar', \
+        '  div.hearts', \
+        '    span.hearts-left "❤️❤️❤️❤️❤️"', \
+        '    span.coins "🪙 12"', \
+        '  button.button.small disabled=disabled "🧪 2"', \
+        '  button.button.small @click "🎒"' \
+    ])
+endfunction
+unittestRunTest('testAdventureRender_phone')
+
+
+async function testAdventureRender_bag():
+    game = testPhone(testAdventureView(), {'local': {'selected': true}})
+    unittestDeepEqual(testOutline(testFind(adventureRender(game), 'adventure-side')), [ \
+        'div.adventure-side', \
+        '  div.goal', \
+        '    span.goal-title "Next: "', \
+        '    "Find the sun"', \
+        '  div.places', \
+        '    div.adventure.forest.here-now style=grid-column: 1; grid-row: 3', \
+        '    div.adventure.snow style=grid-column: 2; grid-row: 3', \
+        '  div.bag', \
+        '    div.bag-item', \
+        '      span.bag-emoji "🗡️"', \
+        '      div.bag-text', \
+        '        div.bag-title "Sword"', \
+        '        div.bag-use "It is sharp."', \
+        '    div.bag-item', \
+        '      span.bag-emoji "🧪"', \
+        '      div.bag-text', \
+        '        div.bag-title "Potion × 2"', \
+        '        div.bag-use "It is fizzy."', \
+        '  button.button @click "🔥 Back to the last campfire"' \
+    ])
+    unittestDeepEqual( \
+        testUse(testFind(adventureRender(game), 'adventure-side')), \
+        ['🔥 Back to the last campfire => move {"home":true}'] \
+    )
+    unittestDeepEqual(testUse(testFind(adventureRender(game), 'adventure-bar')), [ \
+        '🧪 2 => move {"potion":true}', \
+        '✕ => local selected false' \
+    ])
+endfunction
+unittestRunTest('testAdventureRender_bag')
+
+
+function testAdventureRender_over():
+    # There's nothing left to do
+    game = testMain(testAdventureView(), {'seat': 0, 'phase': 'over'})
+    unittestDeepEqual(testControls(adventureRender(game)), [])
+    unittestDeepEqual(testOutline(arrayGet(objectGet(adventureRender(game), 'elem'), 0)), [ \
+        'div.hearts', \
+        '  span.hearts-left "❤️❤️❤️🖤🖤"', \
+        '  span.coins "🪙 12"' \
+    ])
+    unittestEqual(testFind(adventureRender(game), 'steer'), null)
+endfunction
+unittestRunTest('testAdventureRender_over')
+
+
+#
+# Talking
+#
+
+
+async function testAdventureTalk():
+    # There's more to say
+    talk = {'emoji': '👵', 'name': 'Grandma', 'text': 'Have a sandwich.', 'choices': [], 'last': false}
+    view = testAdventureView({'talk': talk})
+    unittestDeepEqual(testOutline(adventureTalk(testMain(view))), [ \
+        'div.talk', \
+        '  div.talk-name', \
+        '    span.talk-face "👵"', \
+        '    "Grandma"', \
+        '  div.talk-text "Have a sandwich."' \
+    ])
+    unittestDeepEqual(testOutline(adventureTalk(testPhone(view))), [ \
+        'div.talk', \
+        '  div.talk-name', \
+        '    span.talk-face "👵"', \
+        '    "Grandma"', \
+        '  div.talk-text "Have a sandwich."', \
+        '  div.talk-choices', \
+        '    button.button @click "▶ Next"' \
+    ])
+
+    # The player can't do anything else
+    unittestDeepEqual(testUse(adventureRender(testPhone(view))), ['▶ Next => move {"choice":0}'])
+
+    # That's all
+    objectSet(talk, 'last', true)
+    unittestDeepEqual(testUse(adventureRender(testPhone(view))), ['Okay! => move {"choice":0}'])
+
+    # There's a choice, and the player is at the bottom of the map
+    objectSet(talk, 'choices', ['Ham', 'Cheese'])
+    view = testAdventureView({'cell': 7, 'talk': talk})
+    unittestDeepEqual(testOutline(adventureTalk(testMain(view))), [ \
+        'div.talk.high', \
+        '  div.talk-name', \
+        '    span.talk-face "👵"', \
+        '    "Grandma"', \
+        '  div.talk-text "Have a sandwich."', \
+        '  div.talk-choices "Ham  ·  Cheese"' \
+    ])
+    unittestDeepEqual(testUse(adventureRender(testPhone(view))), [ \
+        'Ham => move {"choice":0}', \
+        'Cheese => move {"choice":1}' \
+    ])
+
+    # No one is talking
+    unittestEqual(adventureTalk(testMain(testAdventureView())), null)
+endfunction
+unittestRunTest('testAdventureTalk')
+
+
+function testAdventureNote():
+    unittestEqual(adventureNote(testAdventureView()), null)
+    unittestDeepEqual(testOutline(adventureNote(testAdventureView({'note': 'Ouch!'}))), ['div.note-toast "Ouch!"'])
+    unittestDeepEqual( \
+        testOutline(adventureNote(testAdventureView({'cell': 7, 'note': 'Ouch!'}))), \
+        ['div.note-toast.high "Ouch!"'] \
+    )
+endfunction
+unittestRunTest('testAdventureNote')
+
+
+#
+# The map
+#
+
+
+function testAdventureMap_danger():
+    # The first cells are the ones that are about to be hit, and the ones that were
+    view = testAdventureView({'danger': [0, 1], 'struck': [1, 2]})
+    unittestDeepEqual(testOutline(arraySlice(objectGet(adventureMap(testMain(view)), 'elem'), 0, 4)), [ \
+        'div.cell.wall.danger', \
+        'div.cell.ground.danger.struck', \
+        'div.cell.water.struck', \
+        'div.cell.lava' \
+    ])
+endfunction
+unittestRunTest('testAdventureMap_danger')
+
+
+function testAdventureMap_things():
+    unittestDeepEqual(testAdventureThings({'things': [[4, '🎁'], [5, '🔥']]}), [ \
+        'div.thing style=--x: 1; --y: 1; --dx: 0; --dy: 0; --steps: 1 "🎁"', \
+        'div.thing style=--x: 2; --y: 1; --dx: 0; --dy: 0; --steps: 1 "🔥"', \
+        'div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+endfunction
+unittestRunTest('testAdventureMap_things')
+
+
+function testAdventureMap_hero():
+    unittestDeepEqual(testAdventureThings({'cell': 5, 'step': [0, 1]}), [ \
+        'div.hero style=--x: 2; --y: 1; --dx: 0; --dy: 1; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+    unittestDeepEqual(testAdventureThings({'cell': 5, 'step': [-2, 0], 'boat': true}), [ \
+        'div.hero.boat style=--x: 2; --y: 1; --dx: -2; --dy: 0; --steps: 2', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+    unittestDeepEqual(testAdventureThings({'bump': [1, 0], 'hurt': true}), [ \
+        'div.hero.bumps.hurt style=--x: 1; --y: 0; --dx: 1; --dy: 0; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+endfunction
+unittestRunTest('testAdventureMap_hero')
+
+
+function testAdventureMap_monsters():
+    monster = {'cell': 4, 'step': [1, 0], 'emoji': '🦀', 'hp': 2, 'maxHP': 2, 'mood': null, 'hurt': false, 'boss': null}
+    angry = objectAssign(objectCopy(monster), {'hp': 1, 'mood': 'angry'})
+    dizzy = objectAssign(objectCopy(monster), {'hurt': true, 'mood': 'dizzy'})
+    boss = objectAssign(objectCopy(monster), {'hp': 1, 'boss': 'The Crab King'})
+    unittestDeepEqual(testAdventureThings({'monsters': [monster]}), [ \
+        'div.monster style=--x: 1; --y: 1; --dx: 1; --dy: 0; --steps: 1', \
+        '  span.monster-face "🦀"', \
+        'div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+    unittestDeepEqual(testAdventureThings({'monsters': [angry]}), [ \
+        'div.monster.angry style=--x: 1; --y: 1; --dx: 1; --dy: 0; --steps: 1', \
+        '  span.monster-face "🦀"', \
+        '  span.monster-mood "❗"', \
+        '  div.health', \
+        '    div.health-left style=width: 50%', \
+        'div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+    unittestDeepEqual(testAdventureThings({'monsters': [dizzy]}), [ \
+        'div.monster.dizzy.hurt style=--x: 1; --y: 1; --dx: 1; --dy: 0; --steps: 1', \
+        '  span.monster-face "🦀"', \
+        '  span.monster-mood "💫"', \
+        'div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+    unittestDeepEqual(testAdventureThings({'monsters': [boss]}), [ \
+        'div.monster.boss style=--x: 1; --y: 1; --dx: 1; --dy: 0; --steps: 1', \
+        '  span.monster-face "🦀"', \
+        'div.hero style=--x: 1; --y: 0; --dx: 0; --dy: 0; --steps: 1', \
+        '  span.avatar style=--p: #ff4d5e "🦊"' \
+    ])
+
+    # A boss's health is beside the map
+    unittestEqual(adventureBoss(testAdventureView({'monsters': [monster]})), null)
+    unittestDeepEqual(testOutline(adventureBoss(testAdventureView({'monsters': [monster, boss]}))), [ \
+        'div.boss-health', \
+        '  span.boss-name "The Crab King"', \
+        '  div.health', \
+        '    div.health-left style=width: 50%' \
+    ])
+endfunction
+unittestRunTest('testAdventureMap_monsters')

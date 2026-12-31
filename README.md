@@ -5,7 +5,7 @@
 [![GitHub](https://img.shields.io/github/license/craigahobbs/mobstiq)](https://github.com/craigahobbs/mobstiq/blob/main/LICENSE)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/mobstiq)](https://pypi.org/project/mobstiq/)
 
-mobstiq is a party in a box: 26 games that you play together on the TV, with your phones as the controllers. There's
+mobstiq is a party in a box: 27 games that you play together on the TV, with your phones as the controllers. There's
 nothing to install on the phones - scan the QR code and you're in.
 
 
@@ -44,6 +44,7 @@ battery dies, the other players can remove the player that's away. To come back 
 | 🥔 | Hot Potato | 2-12 | It's ticking. Find the match and throw it at someone. Anyone! |
 | 🤠 | Quick Draw | 2-12 | Wait for it... wait for it... DRAW! And don't shoot at a duck. |
 | 🎵 | Echo | 1-12 | Watch the lights, then play them back. It only gets longer. |
+| 🐉 | The Sun Thief | 1 | A dragon stole the sun. Go and get it back. |
 | 🎴 | Crazy Eights | 2-6 | Match the card, hoard your eights, and empty your hand first. |
 | 🤥 | Liar's Dice | 2-6 | Hide your dice, raise the bid, and call the bluff. |
 | 🎲 | Yacht | 1-8 | Five dice, three rolls, and thirteen ways to regret your choices. |
@@ -73,6 +74,16 @@ only hints when you're playing alone with the computer.
 A win in a game with a computer player isn't added to your party wins.
 
 
+## Go on an adventure
+
+The Sun Thief is a story for one player, with 28 places to explore, puzzles to solve, monsters to hit (or not), and more than one
+ending. Tap where you want to go on your phone's map, or hold down the pad.
+
+It's saved for you as you play, so you can leave whenever you like: open the menu (☰) and press **💾 Save and leave**. Pick the game
+again, and press **Continue** to go back to where you were, or **Start over** to begin a new adventure. Each player has their own.
+When you finish the story, the next adventure is a new one.
+
+
 ## Options
 
 ~~~
@@ -88,8 +99,9 @@ options:
   -v          show access logging
 ~~~
 
-The players' names, avatars, and wins are kept in the configuration file - `mobstiq.json` in the current directory, if there is
-one, or else in your home directory. The game that's being played is only kept in memory, so it's lost if mobstiq is stopped.
+The players' names, avatars, wins, and adventures are kept in the configuration file - `mobstiq.json` in the current directory, if
+there is one, or else in your home directory. Any other game that's being played is only kept in memory, so it's lost if mobstiq is
+stopped.
 
 
 ## Is it fun?

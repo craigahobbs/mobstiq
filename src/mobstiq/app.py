@@ -103,8 +103,12 @@ class PartyManager:
             finally:
                 if self.party.unsaved:
                     self.party.unsaved = False
-                    with open(self.config_path, 'w', encoding='utf-8') as fh_config:
+
+                    # Replace the file all at once, so that no one's saved game is lost if mobstiq is stopped part way through
+                    new_path = f'{self.config_path}.new'
+                    with open(new_path, 'w', encoding='utf-8') as fh_config:
                         json.dump({'players': self.party.players}, fh_config, indent=4)
+                    os.replace(new_path, self.config_path)
 
 
 @chisel.action(name='getServiceURL', types=MOBSTIQ_TYPES)
@@ -171,7 +175,7 @@ def game_remove_player(ctx, req):
 @chisel.action(name='gameStart', types=MOBSTIQ_TYPES)
 def game_start(ctx, req):
     with ctx.app.party() as party:
-        party.start_game(req['id'])
+        party.start_game(req['id'], req.get('fresh', False))
         return party.state(req['id'])
 
 

@@ -11,6 +11,7 @@ unittestCoverageStart()
 # Test includes
 include 'testUI.bare'
 include 'testGamesAction.bare'
+include 'testGamesAdventure.bare'
 include 'testGamesClassics.bare'
 include 'testGamesParty.bare'
 include 'testGamesTable.bare'

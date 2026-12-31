@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-mobstiq is a party game host: 26 games for a TV, with the players' phones as the controllers. A Python back-end ([chisel](https://github.com/craigahobbs/chisel) WSGI app served by waitress) holds the party and runs the games' rules. The front-end is written in BareScript and runs in the browser through MarkdownUp. The "main" screen (the TV) shows a QR code. Players scan it on their phones, which opens the "control" view (`/play`, which redirects to `/#var.vView='control'`). From there they register, pick a game, join it, and play.
+mobstiq is a party game host: 27 games for a TV, with the players' phones as the controllers. A Python back-end ([chisel](https://github.com/craigahobbs/chisel) WSGI app served by waitress) holds the party and runs the games' rules. The front-end is written in BareScript and runs in the browser through MarkdownUp. The "main" screen (the TV) shows a QR code. Players scan it on their phones, which opens the "control" view (`/play`, which redirects to `/#var.vView='control'`). From there they register, pick a game, join it, and play.
 
 ## Build system
 
@@ -33,7 +33,11 @@ The build uses [python-build](https://github.com/craigahobbs/python-build). On f
 - `games/` - the rules of each game, one class per file, listed in `GAMES` in `games/__init__.py`.
 - `computers/` - the computer players of the games whose `INFO` has `'computer': True`. `search.py` looks ahead (alpha-beta, one move deeper at a time, up to a number of positions), and each game has a `Position`, which is only what's needed to think fast - the rules are the game's own functions. `COMPUTERS` maps a game to the function that chooses its moves. Battleship's isn't a search - it only looks at its own player's `view`.
 
-**State.** The players (names, avatars, and wins) are saved in a JSON config file, `mobstiq.json` by default. `main.py` looks for it in the current directory first, then in `$HOME`. The game is only in memory. A player ID is a secret that only the player's own phone has - everything else identifies players by their seat, their index in the game's players.
+**State.** The players (names, avatars, wins, and saved games) are saved in a JSON config file, `mobstiq.json` by default. `main.py` looks for it in the current directory first, then in `$HOME`. The game is only in memory, unless it's one that's saved. A player ID is a secret that only the player's own phone has - everything else identifies players by their seat, their index in the game's players.
+
+**Saved games.** A one-player game whose `INFO` has `'saves': True` (only The Sun Thief, `adventure.py`) is saved in its player's `saves`, by the game's name. `Party.save_game` saves it when it starts, every `SAVE_SECONDS` while it's played, and when the player leaves, and deletes it when the game is over. `gameStart` loads it, unless `fresh` is true. The game has `save` (everything as JSON), `load`, and `describe` (one line for the setup page, or `None` if the save is too old to load). If a change to `adventure.py` or `adventure_world.py` breaks the saves that players have - a renamed place or monster, or a moved chest - change `SAVE_VERSION`, which forgets them.
+
+**The adventure's world.** `adventure_world.py` is only data - the places' maps, people, monsters, and what everything needs and gives - and its comments explain the format. `adventure.py` has the rules. `test_games_adventure.py` checks that the maps' edges match, that everything can be reached, and that a bot can finish the story, so run it after any change to the world. `QUESTS` in `bots.py` is the walkthrough.
 
 **Computer players.** A computer player has a seat like anyone else, and `Party.computers` has its level. `Party.advance` starts a `Thought` when the game is waiting on one, and makes the move once it's ready. A `Thought` is the only thread: it works on a copy of the game, so the screens never wait for it. A hint is a `Thought` too, at no level, which means the best move - it's only for a player that's alone with the computer, and only in their own state (`hint`). `uiAdvice` makes the element that makes that move glow.
 
@@ -44,7 +48,7 @@ The build uses [python-build](https://github.com/craigahobbs/python-build). On f
 - `mobstiq.bare` - the application: polling, the event handlers, and the pages of the main screen and the phone. MarkdownUp drops the timer after every event handler, so every handler must end in `mobstiqUpdate`, which sets it again.
 - `ui.bare` - the elements that the games share, and the game object that they're given (documented at the top).
 - `games/<name>.bare` - how each game looks, on both the main screen and the phones.
-- `mobstiq.css`, and `mobstiq.js` for the little that BareScript can't do (drawing and swiping with a finger, a real keyboard, full screen). `mobstiq.js` has no tests - check changes to it in a browser.
+- `mobstiq.css`, and `mobstiq.js` for the little that BareScript can't do (drawing, swiping, and holding down a pad with a finger, a real keyboard, full screen). `mobstiq.js` has no tests - check changes to it in a browser.
 
 A page can be rendered at any time, which replaces all of its elements, so anything that a player is part way through is kept in the game's `local` object (`uiLocal`, `uiSetLocal`), and long CSS animations are given a start time.
 

@@ -18,8 +18,8 @@ from mobstiq.games import GAMES
 from .fun import Simulation, get_skills
 
 
-# The games whose phones have controls that aren't always a legal move - e.g., you can run a red light, or mark the wrong number
-MISTAKES = ('bingo', 'derby', 'snakes', 'twenty48')
+# The games whose phones have controls that aren't always a legal move - e.g., you can run a red light, or walk into a tree
+MISTAKES = ('adventure', 'bingo', 'derby', 'snakes', 'twenty48')
 
 
 # The arguments that MarkdownUp adds to a click on an SVG image. A handler must ignore them.
@@ -130,8 +130,8 @@ class TestRender(unittest.TestCase):
 
 
     def press(self, event, control):
-        """Press a button, type a key, draw a stroke, or swipe"""
-        value = {'keyup': 'a fib', 'stroke': '[1, 2, 3, 4]', 'swipe': 1}.get(event, 'a fib')
+        """Press a button or a pad, type a key, draw a stroke, or swipe"""
+        value = {'keyup': 'a fib', 'press': 1, 'stroke': '[1, 2, 3, 4]', 'swipe': 1}.get(event, 'a fib')
         self.globals['documentInputValue'] = lambda *_: value
         control([65] if event == 'keyup' else CLICK_ARGS, self.options)
 

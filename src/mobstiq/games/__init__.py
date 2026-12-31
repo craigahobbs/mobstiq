@@ -5,6 +5,7 @@
 The mobstiq games
 """
 
+from .adventure import Adventure
 from .battleship import Battleship
 from .bingo import Bingo
 from .checkers import Checkers
@@ -37,6 +38,7 @@ from .yacht import Yacht
 GAMES = (
     Doodle, Fibs, Trivia, Impostor, HiveMind, Bingo,
     Snakes, Derby, HotPotato, QuickDraw, Echo,
+    Adventure,
     CrazyEights, LiarsDice, Yacht, Dots,
     Chess, Checkers, FourInARow, Battleship, Reversi, Mancala, TicTacToe,
     WordRace, Memory, Mines, Twenty48

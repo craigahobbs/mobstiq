@@ -74,6 +74,14 @@ async function testUiSwipe():
         testUse(uiSwipe(game, 'turn', true), {'documentInputValue': {'swipe': 3}}), \
         ['swipe => documentInputValue ["swipe"], move {"turn":3}'] \
     )
+    unittestDeepEqual(testOutline([uiPress(game, 'step', true), uiPress(game, 'step', false)]), [ \
+        'mobstiq-press id=press hold=hold @press', \
+        'mobstiq-press id=press @press' \
+    ])
+    unittestDeepEqual( \
+        testUse(uiPress(game, 'step', true), {'documentInputValue': {'press': 2}}), \
+        ['press => documentInputValue ["press"], move {"step":2}'] \
+    )
 endfunction
 unittestRunTest('testUiSwipe')
 

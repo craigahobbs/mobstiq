@@ -12,7 +12,7 @@ from schema_markdown import validate_type
 from mobstiq.app import MOBSTIQ_TYPES, Mobstiq
 from mobstiq.computers import THINK_SECONDS
 from mobstiq.games import GAMES
-from mobstiq.party import AWAY_SECONDS, HERE_SECONDS
+from mobstiq.party import AWAY_SECONDS, HERE_SECONDS, SAVE_SECONDS
 
 from .util import create_test_files
 
@@ -29,6 +29,7 @@ REQUEST_NAMES = [
     'gameStart',
     'gameState',
     'gameStop',
+    'games/adventure.bare',
     'games/battleship.bare',
     'games/bingo.bare',
     'games/checkers.bare',
@@ -515,6 +516,94 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(self.error('gameHint', ann_id), 'NoHint')
         self.post('gameRemovePlayer', ann_id)
         self.assertEqual(self.error('gameHint', ann_id), 'NoHint')
+
+
+    def test_saves(self):
+        # The game is saved for its player when they leave, and there's no "game over"
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.assertNotIn('saved', self.post('gameSetup', ann_id, name='adventure')['game'])
+        self.assertIn('talk', self.post('gameStart', ann_id)['game']['view'])
+        for _ in range(2):
+            state = self.post('gameMove', ann_id, move={'choice': 0})
+        self.assertEqual(state['game']['view']['cell'], 65)
+        self.post('gameMove', ann_id, move={'step': 1})
+        self.assertNotIn('game', self.post('gameRemovePlayer', ann_id))
+
+        # Someone else has their own adventure
+        self.assertNotIn('saved', self.post('gameSetup', bob_id, name='adventure')['game'])
+        self.assertEqual(self.post('gameStart', bob_id)['game']['view']['cell'], 65)
+        self.assertNotIn('game', self.post('gameStop', ann_id))
+
+        # The player continues, even if mobstiq was stopped in the meantime. No one else gets to know their saved game.
+        self.app = Mobstiq(self.config_path)
+        state = self.post('gameSetup', ann_id, name='adventure')
+        self.assertEqual(state['game']['saved'], 'Hearthwick - 0 of 3 gems, 0 of 10 stars')
+        self.assertNotIn('saves', state['self'])
+        self.assertEqual(self.post('gameStart', ann_id)['game']['view']['cell'], 66)
+
+        # It's saved along the way, in case mobstiq is stopped
+        def saved_cell():
+            with open(self.config_path, encoding='utf-8') as config_file:
+                return json.load(config_file)['players'][ann_id]['saves']['adventure']['cell']
+        self.post('gameMove', ann_id, move={'step': 1})
+        self.assertEqual(saved_cell(), 66)
+        self.now += SAVE_SECONDS
+        self.request('gameState')
+        self.assertEqual(saved_cell(), 67)
+
+        # If the player is away, anyone can end the game, and it's saved
+        self.post('gameMove', ann_id, move={'step': 1})
+        self.now += HERE_SECONDS
+        self.here(bob_id)
+        self.assertNotIn('game', self.post('gameRemovePlayer', bob_id, seat=0))
+        self.assertEqual(saved_cell(), 68)
+
+
+    def test_saves_fresh(self):
+        # Start over instead of continuing
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.start('adventure', ann_id)
+        self.post('gameMove', ann_id, move={'choice': 0})
+        self.post('gameMove', ann_id, move={'choice': 0})
+        self.post('gameMove', ann_id, move={'step': 1})
+        self.post('gameStop', ann_id)
+        self.post('gameSetup', ann_id, name='adventure')
+        state = self.post('gameStart', ann_id, fresh=True)
+        self.assertEqual(state['game']['view']['cell'], 65)
+
+        # Start over while playing - it's a new game to the screens. No one else can do that.
+        self.post('gameMove', ann_id, move={'choice': 0})
+        self.assertEqual(self.error('gameStart', bob_id, fresh=True), 'NotInSetup')
+        self.assertEqual(self.error('gameStart', ann_id), 'NotInSetup')
+        fresh_state = self.post('gameStart', ann_id, fresh=True)
+        self.assertEqual(fresh_state['game']['view'], state['game']['view'])
+        self.assertEqual(fresh_state['game']['id'], state['game']['id'] + 1)
+
+        # The other games can't be started over
+        self.post('gameStop', ann_id)
+        self.start('ticTacToe', ann_id, bob_id)
+        self.assertEqual(self.error('gameStart', ann_id, fresh=True), 'NotInSetup')
+
+
+    def test_saves_over(self):
+        # Once the game is over, there's nothing to continue
+        ann_id, = self.register('Ann')
+        self.start('adventure', ann_id)
+        self.assertIn('adventure', self.app.party.party.players[ann_id]['saves'])
+        self.app.party.party.game.bag['peace'] = 1
+        self.post('gameMove', ann_id, move={'choice': 0})
+        self.assertEqual(self.post('gameMove', ann_id, move={'choice': 0})['game']['phase'], 'over')
+        self.assertDictEqual(self.app.party.party.players[ann_id]['saves'], {})
+        self.assertDictEqual(self.config(), {'Ann': 0})
+        self.assertNotIn('saved', self.post('gameAgain', ann_id)['game'])
+
+
+    def test_saves_old(self):
+        # A game that was saved by a version of mobstiq that's too different can't be continued
+        ann_id, = self.register('Ann')
+        self.app.party.party.players[ann_id]['saves'] = {'adventure': {'version': 0, 'level': 7}}
+        self.assertNotIn('saved', self.post('gameSetup', ann_id, name='adventure')['game'])
+        self.assertEqual(self.post('gameStart', ann_id)['game']['view']['cell'], 65)
 
 
     def test_stop(self):

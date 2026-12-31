@@ -108,13 +108,18 @@ const swipeLength = 28;
 function swipeSend(x, y) {
     const pad = document.querySelector('mobstiq-swipe');
     if (pad !== null) {
-        if (Math.abs(x) > Math.abs(y)) {
-            pad.value = (x > 0 ? 1 : 3);
-        } else {
-            pad.value = (y > 0 ? 2 : 0);
-        }
-        pad.dispatchEvent(new Event('swipe'));
+        directionSend(pad, 'swipe', x, y);
     }
+}
+
+
+function directionSend(pad, name, x, y) {
+    if (Math.abs(x) > Math.abs(y)) {
+        pad.value = (x > 0 ? 1 : 3);
+    } else {
+        pad.value = (y > 0 ? 2 : 0);
+    }
+    pad.dispatchEvent(new Event(name));
 }
 
 
@@ -135,10 +140,75 @@ function swipeEnd(event) {
     if (swipe !== null && swipe.pointer === event.pointerId) {
         const pad = document.querySelector('mobstiq-swipe');
         if (!swipe.swiped && pad !== null && pad.hasAttribute('tap')) {
-            const {left, top, width, height} = pad.getBoundingClientRect();
-            swipeSend(event.clientX - left - width / 2, event.clientY - top - height / 2);
+            swipeSend(...padOffset(pad, event));
         }
         swipe = null;
+    }
+}
+
+
+// Get how far a finger is from the middle of a pad
+function padOffset(pad, event) {
+    const {left, top, width, height} = pad.getBoundingClientRect();
+    return [event.clientX - left - width / 2, event.clientY - top - height / 2];
+}
+
+
+/**
+ * A pad to press on
+ *
+ * Its "value" is the direction of the finger from the middle of the pad, like a swipe's, and it sends a "press" event when it's
+ * pressed. If it has the "hold" attribute, it sends more for as long as it's held down. The arrow keys work, too.
+ */
+class MobstiqPress extends HTMLElement {
+    connectedCallback() {
+        this.value = null;
+        this.addEventListener('pointerdown', (event) => {
+            event.preventDefault();
+            pressStart(event.pointerId, padOffset(this, event));
+        });
+    }
+}
+
+
+// What's holding the pad down - a finger or a key, its offset from the middle of the pad, and the timer that sends the next event
+let press = null;
+
+
+// The time between the events of a pad that's held down, in milliseconds
+const pressPeriod = 170;
+
+
+function pressStart(id, offset) {
+    pressEnd();
+    press = {id, offset, 'timer': setInterval(pressHold, pressPeriod)};
+    directionSend(document.querySelector('mobstiq-press'), 'press', ...offset);
+}
+
+
+function pressHold() {
+    // If the pad can't be held anymore, the player has to let go and press it again
+    const pad = document.querySelector('mobstiq-press[hold]');
+    if (pad === null) {
+        pressEnd();
+    } else {
+        directionSend(pad, 'press', ...press.offset);
+    }
+}
+
+
+function pressMove(event) {
+    const pad = document.querySelector('mobstiq-press');
+    if (press !== null && press.id === event.pointerId && pad !== null) {
+        press.offset = padOffset(pad, event);
+    }
+}
+
+
+function pressEnd(id = null) {
+    if (press !== null && (id === null || press.id === id)) {
+        clearInterval(press.timer);
+        press = null;
     }
 }
 
@@ -152,21 +222,30 @@ window.addEventListener('pointermove', (event) => {
         strokePoint(move);
     }
     swipeMove(event);
+    pressMove(event);
 });
 window.addEventListener('pointerup', (event) => {
     strokeEnd(event);
     swipeEnd(event);
+    pressEnd(event.pointerId);
 });
 window.addEventListener('pointercancel', (event) => {
     strokeEnd(event);
     swipe = null;
+    pressEnd(event.pointerId);
 });
 window.addEventListener('keydown', (event) => {
-    if (event.key in swipeKeys && document.querySelector('mobstiq-swipe') !== null) {
+    if (event.key in swipeKeys && document.querySelector('mobstiq-swipe, mobstiq-press') !== null) {
         event.preventDefault();
-        swipeSend(...swipeKeys[event.key]);
+        if (document.querySelector('mobstiq-press') === null) {
+            swipeSend(...swipeKeys[event.key]);
+        } else if (!event.repeat) {
+            pressStart(event.key, swipeKeys[event.key]);
+        }
     }
 });
+window.addEventListener('keyup', (event) => pressEnd(event.key));
+window.addEventListener('blur', () => pressEnd());
 
 
 // Typing on a real keyboard presses the keys of the one on the screen, if there is one
@@ -194,4 +273,5 @@ document.addEventListener('click', (event) => {
 
 
 customElements.define('mobstiq-pad', MobstiqPad);
+customElements.define('mobstiq-press', MobstiqPress);
 customElements.define('mobstiq-swipe', MobstiqSwipe);

@@ -44,6 +44,9 @@ struct GameInfo
     # True if the computer can be one of the players
     optional bool computer
 
+    # True if the game is saved for its player, so that they can leave it and come back - it's only for one-player games
+    optional bool saves
+
     # The game's one-line description
     string description
 
@@ -55,6 +58,7 @@ struct GameInfo
 enum GameGroup
     Party
     Action
+    Adventure
     Table
     Classics
     Puzzles
@@ -134,6 +138,9 @@ struct GameState
     # The seat of the player whose phone it is, if they're in the game
     optional int(>= 0) seat
 
+    # Where the player left off, if the game is in setup and they have a saved game
+    optional string saved
+
     # How often to ask for the game's state, in milliseconds
     optional int(> 0) poll
 
@@ -183,6 +190,9 @@ struct GameEvent
     # What's said
     string(nullable) say
 
+    # The voice, if it's someone in the game's story - they interrupt whoever is talking
+    optional string voice
+
 
 # The response of the APIs that return the party's state
 struct StateResponse
@@ -218,6 +228,9 @@ struct Player
 
     # The number of games that the player has won
     int(>= 0) wins
+
+    # The player's saved games, by the game's name
+    optional any{} saves
 
 
 group "mobstiq API"
@@ -385,6 +398,9 @@ action gameStart
     input
         # The player ID
         PlayerID id
+
+        # If true, start over, even if the player has a saved game or is playing it
+        optional bool fresh
 
     output (StateResponse)
 

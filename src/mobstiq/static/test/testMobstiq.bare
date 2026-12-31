@@ -351,6 +351,17 @@ function testMobstiqUpdateGame_events():
     mobstiqUpdateGame(app, objectGet(testState('play', {'events': []}), 'game'), false)
     unittestDeepEqual(testCalls(), [])
     unittestEqual(objectGet(app, 'eventID'), 5)
+
+    # Someone in the game's story interrupts whoever is talking - even if it's only to say nothing
+    events = [{'id': 1, 'sound': null, 'say': 'Baa!', 'voice': 'female'}, {'id': 2, 'sound': null, 'say': '', 'voice': 'female'}]
+    app = testApp({}, {'gameID': 1})
+    testMockApp()
+    mobstiqUpdateGame(app, objectGet(testState('play', {'events': events}), 'game'), false)
+    unittestDeepEqual(testCalls(), [ \
+        'voiceClose []', \
+        'voiceSay ["Baa!","female","dialogue"]', \
+        'voiceClose []' \
+    ])
 endfunction
 unittestRunTest('testMobstiqUpdateGame_events')
 
@@ -829,6 +840,24 @@ function testAppSetupComputer():
 endfunction
 
 
+function questRender():
+    return uiDiv('quest', 'A cave')
+endfunction
+
+
+# A phone's application, with a game that's saved for its player
+function testAppSaves(phase, members, page):
+    game = objectAssign({'name': 'quest', 'players': [testAnn]}, members)
+    app = testPhoneApp(testState(phase, game), {'page': page})
+    info = { \
+        'name': 'quest', 'title': 'The Quest', 'emoji': '🐉', 'color': '#b45309', 'group': 'Adventure', \
+        'description': 'Go!', 'rules': ['Explore.'], 'minPlayers': 1, 'maxPlayers': 1, 'saves': true \
+    }
+    objectSet(app, 'infos', objectAssign({'quest': info}, testInfos))
+    return app
+endfunction
+
+
 function testAppPlay():
     return testPhoneApp(testState('play', {'seat': 0}))
 endfunction
@@ -925,6 +954,8 @@ async function testMobstiqPhone_home():
         '    div.heading "Party"', \
         '    div.tiles', \
         '    div.heading "Action"', \
+        '    div.tiles', \
+        '    div.heading "Adventure"', \
         '    div.tiles', \
         '    div.heading "Table"', \
         '    div.tiles', \
@@ -1046,6 +1077,68 @@ async function testMobstiqPhone_setup():
     ])
 endfunction
 unittestRunTest('testMobstiqPhone_setup')
+
+
+async function testMobstiqPhone_saved():
+    # The player can continue, or start over
+    saved = systemPartial(testAppSaves, 'setup', {'seat': 0, 'saved': 'The Cave'}, null)
+    unittestDeepEqual(testOutline(arraySlice(objectGet(testFind(mobstiqPhone(saved()), 'page'), 'elem'), 6)), [ \
+        'div.heading "💾 The Cave"', \
+        'button.button.big @click "Continue"', \
+        'button.button.plain @click "Start over"', \
+        'button.button.plain @click "Cancel"', \
+        'ul.rules', \
+        '  li "Explore."' \
+    ])
+    unittestDeepEqual(testUsePage(saved), [ \
+        'Continue => gameStart {"id":"ID1"}, page null', \
+        'Start over => page fresh', \
+        'Cancel => gameRemovePlayer {"id":"ID1"}, page null' \
+    ])
+
+    # Are they sure?
+    sure = systemPartial(testAppSaves, 'setup', {'seat': 0, 'saved': 'The Cave'}, 'fresh')
+    unittestDeepEqual(testOutline(mobstiqPhone(sure())), [ \
+        'div.phone style=--c: #b45309', \
+        '  div.page.center', \
+        '    div.huge "🐉"', \
+        '    div.title "Start over?"', \
+        '    div.subtitle "Your adventure so far will be gone for good."', \
+        '    button.button.big.danger @click "Yes, start over"', \
+        '    button.button.plain @click "No, keep it"' \
+    ])
+    unittestDeepEqual(testUsePage(sure), [ \
+        'Yes, start over => gameStart {"fresh":true,"id":"ID1"}, page null', \
+        'No, keep it => page null' \
+    ])
+
+    # It's also in the menu, if the player is in the game
+    unittestDeepEqual(testUsePage(systemPartial(testAppSaves, 'play', {'seat': 0}, 'menu')), [ \
+        'Back to the game => page null', \
+        '💾 Save and leave => gameRemovePlayer {"id":"ID1"}, page null', \
+        'Start over => page fresh' \
+    ])
+    unittestDeepEqual(testUsePage(systemPartial(testAppSaves, 'play', {}, 'menu')), [ \
+        'Back to the game => page null', \
+        'End the game for everyone => gameStop {"id":"ID1"}, page null' \
+    ])
+
+    # The main screen shows it, too
+    unittestDeepEqual(testOutline(testFind(mobstiqMainScreen(saved()), 'lobby-right')), [ \
+        'div.lobby-right', \
+        '  div.heading "Go!"', \
+        '  ul.rules', \
+        '    li "Explore."', \
+        '  div.heading "💾 The Cave"', \
+        '  div.heading "Ready to start!"', \
+        '  div.players', \
+        '    div.player.pop style=--p: #ff4d5e', \
+        '      span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.player-name "Ann"', \
+        '      span.wins "🏆 2"' \
+    ])
+endfunction
+unittestRunTest('testMobstiqPhone_saved')
 
 
 function testAppAway():

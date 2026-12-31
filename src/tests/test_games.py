@@ -20,8 +20,8 @@ from .util import create_game, game_state
 # The names and values of the junk moves - the names are those of the games' moves
 JUNK_NAMES = (
     'bid', 'bingo', 'card', 'cell', 'choice', 'clear', 'color', 'column', 'count', 'dig', 'draw', 'edge', 'face', 'fib', 'flag', 'foot',
-    'from', 'guess', 'hold', 'liar', 'ms', 'option', 'pad', 'pass', 'pit', 'points', 'promote', 'ready', 'roll', 'score', 'slide',
-    'suit', 'throw', 'to', 'turn', 'undo', 'vote', 'word'
+    'from', 'guess', 'hold', 'home', 'liar', 'ms', 'option', 'pad', 'pass', 'pit', 'points', 'potion', 'promote', 'ready', 'roll', 'score',
+    'slide', 'step', 'suit', 'throw', 'to', 'turn', 'undo', 'vote', 'word'
 )
 JUNK_VALUES = (
     None, True, False, -1, 0, 1, 2, 3, 5, 40, 63, 1000, 1.5, '', ' ', 'a', '8S', 'S', 'ones', 'zzzzz', [], [1, 2], ['a', 1], {}, {'a': 1},
@@ -37,6 +37,8 @@ class TestGames(unittest.TestCase):
                 validate_type(MOBSTIQ_TYPES, 'GameInfo', game_class.INFO)
                 self.assertTrue(importlib.resources.files('mobstiq.static').joinpath(f'games/{game_class.INFO["name"]}.bare').is_file())
                 self.assertEqual(game_class.INFO.get('computer', False), game_class.INFO['name'] in COMPUTERS)
+                if game_class.INFO.get('saves'):
+                    self.assertEqual(game_class.INFO['maxPlayers'], 1)
 
 
     def test_party(self):

@@ -111,6 +111,16 @@ function uiSwipe(game, name, isTap):
 endfunction
 
 
+# A pad that's pressed to move - the move's argument is the direction. The moves keep coming if it's held down, if that's allowed.
+function uiPress(game, name, isHold):
+    return { \
+        'html': 'mobstiq-press', \
+        'attr': {'id': 'press', 'hold': if(isHold, 'hold')}, \
+        'callback': {'press': systemPartial(uiOnValue, game, 'press', {}, name, false)} \
+    }
+endfunction
+
+
 # Make a move with an element's value - see mobstiq.js
 async function uiOnValue(game, id, move, name, isJSON):
     value = documentInputValue(id)

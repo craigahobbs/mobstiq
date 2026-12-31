@@ -1,0 +1,219 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render The Sun Thief - the main screen has the map and what the player has, and the phone has the controls, too
+function adventureRender(game):
+    view = objectGet(game, 'view')
+    class = 'adventure ' + objectGet(view, 'biome')
+    if !objectHas(game, 'seat'):
+        return uiDiv(class, [ \
+            uiDiv('adventure-map', [adventureMap(game), adventureNote(view), adventureTalk(game)]), \
+            uiDiv('adventure-side', [adventureHearts(view), adventureBoss(view), adventureBag(view)]) \
+        ])
+    endif
+
+    # The game is over?
+    map = uiDiv('adventure-map', [adventureMap(game), adventureNote(view)])
+    if !objectHas(game, 'moveFn'):
+        return uiDiv(class, [adventureHearts(view), map])
+    endif
+
+    # What's below the map?
+    isBag = uiLocal(game, 'selected', false)
+    isTalk = objectHas(view, 'talk')
+    if isTalk:
+        panel = adventureTalk(game)
+    elif isBag:
+        panel = uiDiv('adventure-side', [ \
+            adventureBag(view), \
+            uiButton('button', '🔥 Back to the last campfire', uiMove(game, {'home': true})) \
+        ])
+    else:
+        panel = uiDiv('steer walk', [ \
+            uiSpan('steer-up', '▲'), \
+            uiSpan('steer-right', '▶'), \
+            uiSpan('steer-down', '▼'), \
+            uiSpan('steer-left', '◀'), \
+            uiPress(game, 'step', objectGet(view, 'calm')) \
+        ], '--p: ' + uiColor(objectGet(game, 'seat')))
+    endif
+    potions = objectGet(view, 'potions')
+    onPotion = if(objectGet(view, 'hp') < objectGet(view, 'maxHP') && !isTalk, uiMove(game, {'potion': true}))
+    return uiDiv(class, [ \
+        uiDiv('adventure-bar', [ \
+            adventureHearts(view), \
+            if(potions, uiButton('button small', '🧪 ' + potions, onPotion)), \
+            uiButton('button small', if(isBag, '✕', '🎒'), if(isTalk, null, uiSetLocal(game, 'selected', !isBag))) \
+        ]), \
+        map, \
+        adventureBoss(view), \
+        panel \
+    ])
+endfunction
+
+
+# The player's hearts and coins
+function adventureHearts(view):
+    hp = objectGet(view, 'hp')
+    return uiDiv('hearts', [ \
+        uiSpan('hearts-left' + if(hp <= 2, ' low', ''), stringRepeat('❤️', hp) + stringRepeat('🖤', objectGet(view, 'maxHP') - hp)), \
+        uiSpan('coins', '🪙 ' + objectGet(view, 'coins')) \
+    ])
+endfunction
+
+
+# What the player is doing, where they've been, and what they have
+function adventureBag(view):
+    places = []
+    for place in objectGet(view, 'map'):
+        style = 'grid-column: ' + (arrayGet(place, 0) + 1) + '; grid-row: ' + (arrayGet(place, 1) + 1)
+        arrayPush(places, uiDiv('adventure ' + arrayGet(place, 2) + if(arrayGet(place, 3), ' here-now', ''), null, style))
+    endfor
+    items = []
+    for item in objectGet(view, 'bag'):
+        count = arrayGet(item, 2)
+        arrayPush(items, uiDiv('bag-item', [ \
+            uiSpan('bag-emoji', arrayGet(item, 0)), \
+            uiDiv('bag-text', [ \
+                uiDiv('bag-title', arrayGet(item, 1) + if(count > 1, ' × ' + count, '')), \
+                uiDiv('bag-use', arrayGet(item, 3)) \
+            ]) \
+        ]))
+    endfor
+    return [ \
+        uiDiv('goal', [uiSpan('goal-title', 'Next: '), objectGet(view, 'goal')]), \
+        uiDiv('places', places), \
+        uiDiv('bag', items) \
+    ]
+endfunction
+
+
+# A message about what just happened
+function adventureNote(view):
+    note = objectGet(view, 'note')
+    return if(note != null, uiDiv('note-toast' + adventureHigh(view), note))
+endfunction
+
+
+# Get the class of what's over the map - it's at the top if the player is at the bottom. It starts with a space.
+function adventureHigh(view):
+    return if(objectGet(view, 'cell') >= stringLength(objectGet(view, 'ground')) / 2, ' high', '')
+endfunction
+
+
+# The health of the boss, if there is one
+function adventureBoss(view):
+    for monster in objectGet(view, 'monsters'):
+        if objectGet(monster, 'boss') != null:
+            return uiDiv('boss-health', [uiSpan('boss-name', objectGet(monster, 'boss')), adventureHealth(monster)])
+        endif
+    endfor
+    return null
+endfunction
+
+
+function adventureHealth(monster):
+    percent = mathRound(100 * objectGet(monster, 'hp') / objectGet(monster, 'maxHP'))
+    return uiDiv('health', uiDiv('health-left', null, 'width: ' + percent + '%'))
+endfunction
+
+
+# What someone is saying, if anyone is, and what the player can say back
+function adventureTalk(game):
+    view = objectGet(game, 'view')
+    talk = objectGet(view, 'talk')
+    if talk == null:
+        return null
+    endif
+    choices = objectGet(talk, 'choices')
+    if objectHas(game, 'seat'):
+        elems = []
+        for choice in if(choices, choices, [if(objectGet(talk, 'last'), 'Okay!', '▶ Next')]):
+            arrayPush(elems, uiButton('button', choice, uiMove(game, {'choice': arrayLength(elems)})))
+        endfor
+        answers = uiDiv('talk-choices', elems)
+    elif choices:
+        answers = uiDiv('talk-choices', arrayJoin(choices, '  ·  '))
+    endif
+    return uiDiv('talk' + adventureHigh(view), [ \
+        uiDiv('talk-name', [uiSpan('talk-face', objectGet(talk, 'emoji')), objectGet(talk, 'name')]), \
+        uiDiv('talk-text', objectGet(talk, 'text')), \
+        answers \
+    ])
+endfunction
+
+
+# The ground's classes, by the character of the back-end's map
+adventureGround = { \
+    '.': 'ground', \
+    '#': 'wall', \
+    '~': 'water', \
+    '!': 'lava', \
+    '_': 'ice', \
+    'o': 'hollow', \
+    'g': 'gate', \
+    'b': 'block', \
+    '?': 'unlit' \
+}
+
+
+# The place where the player is - on the phone, they tap where they want to go
+function adventureMap(game):
+    view = objectGet(game, 'view')
+    ground = objectGet(view, 'ground')
+    columns = objectGet(view, 'columns')
+    danger = objectGet(view, 'danger')
+    struck = objectGet(view, 'struck')
+    isPlaying = objectHas(game, 'moveFn') && !objectHas(view, 'talk')
+
+    # The ground
+    elems = []
+    for char, cell in stringSplit(ground, ''):
+        class = 'cell ' + objectGet(adventureGround, char) + \
+            if(danger && arrayIndexOf(danger, cell) != -1, ' danger', '') + \
+            if(struck && arrayIndexOf(struck, cell) != -1, ' struck', '')
+        if isPlaying:
+            arrayPush(elems, uiButton(class, null, uiMove(game, {'to': cell}), null, 'pointerdown'))
+        else:
+            arrayPush(elems, uiDiv(class))
+        endif
+    endfor
+
+    # What's on it
+    for thing in objectGet(view, 'things'):
+        arrayPush(elems, uiDiv('thing', arrayGet(thing, 1), adventurePosition(columns, arrayGet(thing, 0), [0, 0])))
+    endfor
+    for monster in objectGet(view, 'monsters'):
+        mood = objectGet(monster, 'mood')
+        isBoss = objectGet(monster, 'boss') != null
+        class = 'monster' + \
+            if(isBoss, ' boss', '') + \
+            if(mood, ' ' + mood, '') + \
+            if(objectGet(monster, 'hurt'), ' hurt', '')
+        arrayPush(elems, uiDiv(class, [ \
+            uiSpan('monster-face', objectGet(monster, 'emoji')), \
+            if(mood, uiSpan('monster-mood', if(mood == 'angry', '❗', '💫'))), \
+            if(!isBoss && objectGet(monster, 'hp') < objectGet(monster, 'maxHP'), adventureHealth(monster)) \
+        ], adventurePosition(columns, objectGet(monster, 'cell'), objectGet(monster, 'step'))))
+    endfor
+    bump = objectGet(view, 'bump')
+    class = 'hero' + \
+        if(bump, ' bumps', '') + \
+        if(objectGet(view, 'hurt'), ' hurt', '') + \
+        if(objectGet(view, 'boat'), ' boat', '')
+    position = adventurePosition(columns, objectGet(view, 'cell'), if(bump, bump, objectGet(view, 'step')))
+    arrayPush(elems, uiDiv(class, uiAvatar(game, 0), position))
+    return uiDiv('board', elems, '--columns: ' + columns + '; --rows: ' + mathCeil(stringLength(ground) / columns))
+endfunction
+
+
+# Get the style of something that's in a cell, and the step that it took to get there - it takes longer to slide across the ice
+function adventurePosition(columns, cell, step):
+    x = arrayGet(step, 0)
+    y = arrayGet(step, 1)
+    return '--x: ' + (cell % columns) + '; --y: ' + mathFloor(cell / columns) + '; --dx: ' + x + '; --dy: ' + y + \
+        '; --steps: ' + mathMax(1, mathAbs(x) + mathAbs(y))
+endfunction

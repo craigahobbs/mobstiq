@@ -10,6 +10,11 @@ players are doing matters to the player. A player's skill is from zero to one. W
 answer) the bots get from the game itself.
 """
 
+from collections import deque
+import copy
+
+from mobstiq.games.adventure import BESIDE, OBSTACLES
+from mobstiq.games.adventure_world import COLUMNS, MAPS, PLACES
 from mobstiq.games.chess import is_attacked, move_piece
 from mobstiq.games.dots import HORIZONTAL, SIZE, box_edges
 from mobstiq.games.bingo import LINES
@@ -334,6 +339,190 @@ def word_race(player, view, is_turn):
 
 
 #
+# Adventure
+#
+
+
+# What the player of The Sun Thief does, in order - each is when it's done (see "is_done"), a place, and what to walk to there. It's
+# a character of the place's map, or it's a cell to follow some steps from.
+QUESTS = (
+    ('met', 'land/1/2', 'E'),
+    ('sword', 'land/1/2', 'G'),
+    ('lantern', 'land/1/2', 'R'),
+    ('mushroom', 'land/0/2', 'm'),
+    ('land/0/2 g', 'land/0/2', 17, 'RRRRDDDDRDLLDLLUULLLLLDRR'),
+    ('land/0/2 c', 'land/0/2', 'c'),
+    ('riddle', 'land/3/2', 'T'),
+    ('riddle*2', 'land/3/2', 'T'),
+    ('riddle*3', 'land/3/2', 'T'),
+    ('ring', 'land/3/3', 'c'),
+    ('land/3/1 f', 'land/3/1', 'f'),
+    ('key', 'mine/1/1', 'k'),
+    ('pickaxe', 'mine/0/0', 'c'),
+    ('mine/1/0 Q', 'mine/1/0', 'Q'),
+    ('gem', 'mine/1/0', 'c'),
+    ('land/3/0 c', 'land/3/0', 'c'),
+    ('sheep', 'land/2/1', 'L'),
+    ('sheep*2', 'land/1/1', 'L'),
+    ('mushroom*3', 'land/0/1', 'm'),
+    ('sheep*3', 'land/0/1', 'L'),
+    ('mushroom*4', 'land/0/3', 'm'),
+    ('soup', 'land/0/3', 'W'),
+    ('coat', 'land/2/2', 'P'),
+    ('canoe', 'land/1/3', 'F'),
+    ('land/2/3 f', 'land/2/3', 'f'),
+    ('temple/0/1 g', 'temple/0/1', 'statues'),
+    ('temple/1/1 g', 'temple/1/1', 61, 'RRRRUULLDLURRRRRRDRU'),
+    ('temple/1/0 Q', 'temple/1/0', 'Q'),
+    ('gem*2 silver', 'temple/1/0', 'c'),
+    ('land/0/0 f', 'land/0/0', 'f'),
+    ('feather', 'land/0/0', 'c'),
+    ('frost/0/0', 'frost/0/1', 78, 'RRURULDLUU'),
+    ('frost/1/0', 'frost/0/0', 90, 'LLLLLURURDRR'),
+    ('frost/1/0 Q', 'frost/1/0', 'Q'),
+    ('gem*3', 'frost/1/0', 'c'),
+    ('scarf', 'land/1/2', 'G'),
+    ('potion*2', 'land/1/2', 'R'),
+    ('peak/0/1 f', 'peak/0/1', 'f'),
+    ('end', 'peak/0/0', 'D')
+)
+
+
+def adventure(player, view, unused_is_turn):
+    game = player.game
+    if game.path:
+        return None
+    if 'talk' in view:
+        return player.think(2, 6), {'choice': choose_talk(player, view['talk']['choices'])}
+    if view['hp'] <= 2 and game.count('potion'):
+        return player.think(0.5, 2), {'potion': True}
+
+    # Step out of the red
+    beside = BESIDE[game.cell]
+    if game.cell in view['danger'] and player.luck(0.4, 1):
+        steps = [step for step, cell in enumerate(beside) if cell is not None and game.is_open(cell) and cell not in view['danger']]
+        if steps:
+            return player.think(0.3, 1.2), {'step': player.rand.choice(steps)}
+
+    # Hit a monster that's beside the player
+    for monster in game.monsters:
+        if game.count('sword') and monster['cell'] in beside:
+            return player.think(0.3, 1), {'step': beside.index(monster['cell'])}
+
+    # Do what's next
+    notes = player.memory
+    if not notes:
+        notes.update(quest=0, start=None)
+    while is_done(game, QUESTS[notes['quest']][0]):
+        notes.update(quest=notes['quest'] + 1, start=None)
+    _, place, target, *steps = QUESTS[notes['quest']]
+    if game.place != place:
+        notes['start'] = None
+    elif steps and game.cell == target and notes['start'] is None:
+        notes['start'] = (game.steps, game.now)
+    if notes['start'] is not None:
+        first, now = notes['start']
+        index = game.steps - first
+        if index >= len(steps[0]) or game.now > now + 60:
+            # It's a mess, so go away and come back
+            return player.think(1, 3), {'home': True}
+        step = 'URDL'.index(steps[0][index])
+    else:
+        step = find_step(game, *find_target(game, place, target), notes)
+        if step is None:
+            # There's a puzzle in the way again
+            notes['quest'] -= 1
+            return player.think(1, 3), {'to': game.cell}
+    if beside[step] in view['danger']:
+        return player.think(0.3, 1), {'to': game.cell}
+    return 0.2, {'step': step}
+
+
+def choose_talk(player, choices):
+    """Choose what to say"""
+    if not choices:
+        return 0
+    game = player.game
+    gives = [choice[3].split() for choice in game.talk['choices']]
+    for index, names in enumerate(gives):
+        if 'lantern' in names or ('potion' in names and game.has('coin*5')):
+            return index
+        if ('riddle' in names and player.luck(0.4, 1)) or ('peace' in names and player.luck(0.2, 1)):
+            return index
+    return player.rand.choice([index for index, names in enumerate(gives) if 'peace' not in names and 'bought' not in names])
+
+
+def is_done(game, done):
+    """Does the player have what they need, or are they in a place, or is something that was in a place gone or rested at?"""
+    place, _, char = done.partition(' ')
+    if '/' not in place:
+        return game.has(done)
+    if char == 'f':
+        return game.rest[0] == place
+    return any(f'{place}:{cell}' in game.used for cell in find_cells(place, char)) if char else game.place == place
+
+
+def find_cells(place, char):
+    """Get the cells of a place's map that have a character"""
+    return [cell for cell, other in enumerate(MAPS[place]) if other == char]
+
+
+def find_target(game, place, target):
+    """Get the place and the cells to walk to, to do what's next"""
+    if target == 'R' and not game.has('coin*8'):
+        # Monsters are full of coins. They come back after a rest.
+        place, target = 'land/2/2', 'A'
+        if all(f'{place}:{cell}' in game.beaten for cell in find_cells(place, target)):
+            place, target = 'land/1/2', 'f'
+    if target == 'statues':
+        target = '231'[len(game.touched)]
+    if game.place == place and target in ('A', 'Q'):
+        return place, [monster['cell'] for monster in game.monsters]
+    cells = find_cells(place, target) if isinstance(target, str) else [target]
+    return place, [cell for cell in cells if f'{place}:{cell}' not in game.used]
+
+
+def find_step(game, place, cells, notes):
+    """Get the direction of the next step of the shortest walk to any of a place's cells, or None if there isn't one"""
+    start = (game.place, game.cell)
+    targets = {(place, cell) for cell in cells}
+    if notes.get('targets') != targets or start not in notes['route']:
+        # Look for the way through every place, but not across the ice. The player can't see the monsters that are far away.
+        world = copy.copy(game)
+        world.monsters = []
+        ways = {start: None}
+        queue = deque([start])
+        while queue and not targets & ways.keys():
+            here = queue.popleft()
+            world.place = here[0]
+            world.blocks = game.blocks if here[0] == game.place else find_cells(here[0], 'b')
+            for step, cell in enumerate(BESIDE[here[1]]):
+                if cell is None:
+                    there = world.get_beside(here[1], step)
+                    if not world.has((PLACES[there[0]].needs or ('',))[0]):
+                        continue
+                elif (here[0], cell) in targets:
+                    there = here[0], cell
+                elif world.at(cell)[0] == 'door' and world.has(''.join(world.at(cell)[5:6])):
+                    there = world.at(cell)[2], world.at(cell)[3] + world.at(cell)[4] * COLUMNS
+                elif cell not in world.blocks and (world.is_open(cell) or world.has(OBSTACLES.get(world.at(cell), ('magic',))[0])):
+                    there = here[0], cell
+                else:
+                    continue
+                if there not in ways:
+                    ways[there] = (here, step)
+                    queue.append(there)
+
+        # Remember the way
+        notes.update(targets=targets, route={})
+        there = next(iter(targets & ways.keys()), start)
+        while ways[there] is not None:
+            there, step = ways[there]
+            notes['route'][there] = step
+    return notes['route'].get(start)
+
+
+#
 # Party
 #
 
@@ -463,6 +652,7 @@ def echo(player, view, unused_is_turn):
 
 
 BOTS = {
+    'adventure': adventure,
     'battleship': battleship,
     'bingo': bingo,
     'checkers': checkers,

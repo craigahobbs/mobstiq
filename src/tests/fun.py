@@ -43,7 +43,7 @@ WATCH_WEIGHT = 0.5
 # This many moves each minute is enough
 MOVES_PER_MINUTE = 2
 
-# A good game's length, in minutes
+# A good game's length, in minutes. A game that's saved can be as long as it likes.
 MINUTES = (1.5, 12)
 
 # The points in a game, as a part of its length, at which the players' chances are measured
@@ -172,11 +172,12 @@ def measure_fun(game_class, skills, seed, count, droughts=None):
     for seat in range(len(skills)):
         is_winner = seat in game.winners
         beaten = sum(game.scores[seat] > score for score in game.scores)
+        longest = math.inf if game.INFO.get('saves') else MINUTES[1]
         fun = {
             'involved': 1 - simulation.boring[seat] / seconds,
             'choices': min(1, simulation.moves[seat] / (MOVES_PER_MINUTE * seconds / 60)),
             'glory': 1 if is_winner else 0.4 + 0.4 * beaten / max(1, len(skills) - 1),
-            'pace': min(1, seconds / 60 / MINUTES[0], max(0.3, MINUTES[1] / (seconds / 60)))
+            'pace': min(1, seconds / 60 / MINUTES[0], max(0.3, longest / (seconds / 60)))
         }
         if chances:
             # A player with at least half of an even chance is in it

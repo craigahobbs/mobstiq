@@ -8,6 +8,7 @@ include 'ui.bare'
 
 # The games - each has a render function, "<name>Render", that gets a game object (see ui.bare) and returns its elements, for the
 # main screen (the game has no "seat") or for a player's phone
+include 'games/adventure.bare'
 include 'games/battleship.bare'
 include 'games/bingo.bare'
 include 'games/checkers.bare'
@@ -182,8 +183,12 @@ function mobstiqUpdateGame(app, game, isFirst):
                 if objectGet(event, 'sound') != null:
                     windowPlaySound(objectGet(event, 'sound'))
                 endif
-                if objectGet(event, 'say') != null:
-                    voiceSay(objectGet(event, 'say'), 'sarah', 'happy')
+                voice = objectGet(event, 'voice')
+                if voice != null:
+                    voiceClose()
+                endif
+                if objectGet(event, 'say'):
+                    voiceSay(objectGet(event, 'say'), if(voice, voice, 'sarah'), if(voice, 'dialogue', 'happy'))
                 endif
             endif
         endfor
@@ -443,6 +448,7 @@ function mobstiqMainSetup(app, game):
         uiDiv('lobby-right', [ \
             uiDiv('heading', objectGet(info, 'description')), \
             mobstiqRules(info), \
+            if(objectHas(game, 'saved'), uiDiv('heading', '💾 ' + objectGet(game, 'saved'))), \
             uiDiv('heading', mobstiqNeeds(game) + if(isShort && objectGet(info, 'computer'), ' - or play the computer', '')), \
             uiDiv('players' + if(arrayLength(playerElems) > 8, ' many', ''), playerElems) \
         ]) \
@@ -579,6 +585,8 @@ function mobstiqPhone(app):
         elems = mobstiqPhoneInfo(app, info)
     elif game == null:
         elems = mobstiqPhoneHome(app)
+    elif page == 'fresh':
+        elems = mobstiqPhoneFresh(app, info)
     elif objectGet(game, 'phase') == 'setup':
         elems = mobstiqPhoneSetup(app, mobstiqGame(app))
     elif page == 'menu':
@@ -627,7 +635,7 @@ function mobstiqPhoneProfile(app, player):
 endfunction
 
 
-mobstiqGroups = ['Party', 'Action', 'Table', 'Puzzles', 'Classics']
+mobstiqGroups = ['Party', 'Action', 'Adventure', 'Table', 'Puzzles', 'Classics']
 
 
 # The page where a player chooses a game - the ones that everyone here can play are first
@@ -701,8 +709,12 @@ function mobstiqPhoneSetup(app, game):
     isFull = count >= objectGet(info, 'maxPlayers')
     if objectHas(game, 'seat'):
         isReady = count >= objectGet(info, 'minPlayers')
+        isSaved = objectHas(game, 'saved')
+        start = if(isReady, if(isSaved, 'Continue', 'Start!'), mobstiqNeeds(game))
         buttons = [ \
-            uiButton('button big', if(isReady, 'Start!', mobstiqNeeds(game)), if(isReady, systemPartial(mobstiqOnRequest, app, 'gameStart', {}))), \
+            if(isSaved, uiDiv('heading', '💾 ' + objectGet(game, 'saved'))), \
+            uiButton('button big', start, if(isReady, systemPartial(mobstiqOnRequest, app, 'gameStart', {}))), \
+            if(isSaved, uiButton('button plain', 'Start over', systemPartial(mobstiqOnPage, app, 'fresh', null))), \
             uiButton('button plain', if(count == 1, 'Cancel', 'Leave'), systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {})) \
         ]
         if objectGet(info, 'computer') && !isFull:
@@ -732,6 +744,18 @@ function mobstiqPhoneSetup(app, game):
 endfunction
 
 
+# The page that makes sure that the player wants to start over
+function mobstiqPhoneFresh(app, info):
+    return uiDiv('page center', [ \
+        uiDiv('huge', objectGet(info, 'emoji')), \
+        uiDiv('title', 'Start over?'), \
+        uiDiv('subtitle', 'Your adventure so far will be gone for good.'), \
+        uiButton('button big danger', 'Yes, start over', systemPartial(mobstiqOnRequest, app, 'gameStart', {'fresh': true})), \
+        uiButton('button plain', 'No, keep it', systemPartial(mobstiqOnPage, app, null, null)) \
+    ])
+endfunction
+
+
 # The game's players. Any that are away can be removed, and so can a computer player before the game starts.
 function mobstiqPhonePlayers(app, game):
     elems = []
@@ -755,13 +779,23 @@ endfunction
 # The menu of the game that's being played
 function mobstiqPhoneMenu(app, game):
     info = objectGet(game, 'info')
+    if objectGet(info, 'saves') && mobstiqIsPlaying(game):
+        buttons = [ \
+            uiButton('button plain', '💾 Save and leave', systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {})), \
+            uiButton('button plain', 'Start over', systemPartial(mobstiqOnPage, app, 'fresh', null)) \
+        ]
+    else:
+        buttons = [ \
+            if(mobstiqIsPlaying(game), uiButton('button plain', 'Leave the game', systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {}))), \
+            uiButton('button plain', 'End the game for everyone', systemPartial(mobstiqOnRequest, app, 'gameStop', {})) \
+        ]
+    endif
     return uiDiv('page', [ \
         uiDiv('title', objectGet(info, 'emoji') + ' ' + objectGet(info, 'title')), \
         mobstiqRules(info), \
         mobstiqPhonePlayers(app, game), \
         uiButton('button big', 'Back to the game', systemPartial(mobstiqOnPage, app, null, null)), \
-        if(mobstiqIsPlaying(game), uiButton('button plain', 'Leave the game', systemPartial(mobstiqOnRequest, app, 'gameRemovePlayer', {}))), \
-        uiButton('button plain', 'End the game for everyone', systemPartial(mobstiqOnRequest, app, 'gameStop', {})) \
+        buttons \
     ])
 endfunction
 
