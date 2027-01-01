@@ -13,6 +13,9 @@ doodleColors = ['#1f2430', '#f03e4d', '#ff922b', '#ffd43b', '#37b24d', '#339af0'
 
 # Render Doodle
 function doodleRender(game):
+    if uiIsDone(game):
+        return null
+    endif
     view = objectGet(game, 'view')
     seat = objectGet(game, 'seat')
     isDraw = objectGet(view, 'phase') == 'draw'
@@ -30,7 +33,11 @@ function doodleRender(game):
         endfor
         return uiDiv('doodle-main', [ \
             uiDiv('stage', doodleDrawing(view)), \
-            uiDiv('doodle-side', [uiDiv('word', stringUpper(objectGet(view, 'hint'))), uiDiv('rows', rows)]) \
+            uiDiv('doodle-side', [ \
+                uiRound('Drawing', view), \
+                uiDiv('word', stringUpper(objectGet(view, 'hint'))), \
+                uiDiv('rows', rows) \
+            ]) \
         ])
     endif
 

@@ -151,7 +151,7 @@ class Yacht(Game):
 
     def view(self, seat):
         if seat is None:
-            return {'round': self.round, 'dice': self.dice, 'held': self.held, 'last': [
+            return {'dice': self.dice, 'held': self.held, 'last': [
                 {'category': last, 'score': card[last]} if last is not None else None for card, last in zip(self.cards, self.last)
             ]}
         card = self.cards[seat]

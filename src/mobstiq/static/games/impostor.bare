@@ -16,7 +16,7 @@ function impostorRender(game):
     view = objectGet(game, 'view')
     phase = objectGet(view, 'phase')
     isPhone = objectHas(game, 'seat')
-    round = uiRound('Round', objectGet(view, 'round'), objectGet(view, 'rounds'))
+    round = uiRound('Round', view)
 
     # The end of a round?
     if phase == 'reveal':

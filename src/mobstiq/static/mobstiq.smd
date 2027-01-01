@@ -53,6 +53,10 @@ struct GameInfo
     # True if the players work together - they all win, or no one does
     optional bool together
 
+    # True if the players that haven't won in a while get a bonus. It's for the games that end with "finish_scores", but not for the
+    # games of skill.
+    optional bool underdogs
+
     # True if the game has no song - its players are listening for something else
     optional bool quiet
 

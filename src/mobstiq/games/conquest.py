@@ -90,7 +90,7 @@ class Conquest(TurnGame):
             f'The attacker rolls up to {ATTACK_DICE} dice, and the defender up to {DEFEND_DICE}. The highest dice fight, and then the '
             'next. The defender wins ties. One troop always stays home.',
             f'Take a land in your turn, and you get a star. {STARS} stars are worth extra troops - more each time that anyone has them.',
-            'It\'s not about grabbing the most land, but holding it. Lost it all? You come back as rebels!'
+            'The first to enough points wins - the big screen says how many. Lost it all? You come back as rebels!'
         ]
     }
 

@@ -8,7 +8,7 @@ include '../ui.bare'
 function hiveMindRender(game):
     view = objectGet(game, 'view')
     question = [ \
-        uiRound('Question', objectGet(view, 'round'), objectGet(view, 'rounds'), objectGet(view, 'multiple')), \
+        uiRound('Question', view), \
         uiDiv('question', objectGet(view, 'question')) \
     ]
     picks = if(objectGet(view, 'reveal'), objectGet(view, 'picks'))

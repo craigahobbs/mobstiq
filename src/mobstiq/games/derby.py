@@ -5,10 +5,13 @@
 Thumb Derby
 """
 
-from ..game import Game, InvalidMove, move_int
+from ..game import TIMES, Game, InvalidMove, move_int
 
 
 HEATS = 3
+
+# The last heat's points are multiplied
+LAST_MULTIPLE = 2
 
 # The length of the track, in steps
 TRACK = 120
@@ -41,16 +44,16 @@ class Derby(Game):
         'group': 'Action',
         'minPlayers': 2,
         'maxPlayers': 12,
+        'underdogs': True,
         'description': 'Left, right, left, right... RED LIGHT! Fast thumbs, quick brakes.',
         'rules': [
             'When the light is green, tap the left foot, then the right foot, then the left foot...',
             'When it turns red, stop! Anyone that\'s still running goes back a few steps.',
             'Behind? You take longer steps. And at every green light, someone who isn\'t winning gets a turbo!',
-            f'There are {HEATS} heats, and the last one is worth double.'
+            f'There are {HEATS} heats, and the last is worth {TIMES[LAST_MULTIPLE]}. The most points wins.'
         ]
     }
     POLL = 100
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -124,10 +127,15 @@ class Derby(Game):
         self.turbos = []
         order = sorted(self.seats(), key=lambda seat: -self.steps[seat])
         for seat, points in zip(order, POINTS):
-            self.gains[seat] = points * (2 if self.heat == HEATS else 1)
+            self.gains[seat] = points * self.multiple()
             self.scores[seat] += self.gains[seat]
         self.event('powerup', f'{self.names[winner]} takes the heat!')
         self.start_timer(6, False)
+
+
+    def multiple(self):
+        """Get what the heat's points are multiplied by"""
+        return LAST_MULTIPLE if self.heat == HEATS else 1
 
 
     def status(self, seat):
@@ -143,7 +151,7 @@ class Derby(Game):
 
 
     def view(self, seat):
-        view = {'phase': self.phase, 'heat': self.heat, 'heats': HEATS}
+        view = {'phase': self.phase, 'round': self.heat, 'rounds': HEATS, 'multiple': self.multiple()}
         if seat is None:
             view['turbos'] = self.turbos
             view['steps'] = [min(100, round(100 * steps / TRACK)) for steps in self.steps]

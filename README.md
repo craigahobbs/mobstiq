@@ -63,7 +63,7 @@ sudo apt install fonts-noto-color-emoji
 | 🎲 | Yacht | 1-8 | Five dice, three rolls, and thirteen ways to regret your choices. |
 | 🔲 | Dots & Boxes | 1-6 | Draw a line. Close a box. Try not to set up the next player. |
 | 🏰 | Conquest | 1-6 | Raise an army, roll the dice, and take over a very silly world. |
-| 🔎 | Murder at the Manor | 1-6 | Who did it, with what, and where? Ask the right questions, and be the first to solve the murder. |
+| 🔎 | Murder at the Manor | 1-6 | Who did it, with what, and where? Be the first to solve the murder. |
 | ♞ | Chess | 1-2 | The game of kings, with all of the rules. |
 | 👑 | Checkers | 1-2 | Jump, jump again, and get kinged. |
 | 🔺 | Backgammon | 1-2 | Roll the dice, race around the board, and send them back to the start. |

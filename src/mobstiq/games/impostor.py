@@ -46,14 +46,16 @@ class Impostor(RoundGame):
         'group': 'Party',
         'minPlayers': 3,
         'maxPlayers': 12,
+        'underdogs': True,
         'description': 'Everyone knows the secret word. Except one of you.',
         'rules': [
             'Everyone\'s phone shows the same secret word - except the impostor\'s. Keep yours hidden!',
             'Take turns saying a one-word clue out loud. Too obvious, and the impostor will work out the word.',
-            'Then vote for who you think the impostor is. If they\'re caught, they get one guess at the word to steal the win.'
+            'Then vote for who you think the impostor is. If they\'re caught, they get one guess at the word to steal the win.',
+            f'The impostor gets {IMPOSTOR_POINTS} points for a win. The others get {CREW_POINTS}, and {VOTE_POINTS} more for a right vote. '
+            f'The most points after {ROUNDS} rounds wins.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -167,7 +169,7 @@ class Impostor(RoundGame):
             return 'Who is the impostor?' if seat is None or seat in self.waiting() else super().status(seat)
         if self.phase == 'guess':
             return 'Guess the word!' if seat == self.impostor else f'{self.names[self.impostor]} is guessing the word…'
-        return ''
+        return 'It was you!' if seat == self.impostor else f'It was {self.names[self.impostor]}!'
 
 
     def prompt(self, seat):
@@ -191,8 +193,7 @@ class Impostor(RoundGame):
         category = self.categories[self.round - 1]
         view = {
             'phase': self.phase,
-            'round': self.round,
-            'rounds': ROUNDS,
+            **self.view_round(ROUNDS),
             'category': category,
             'speaker': self.asked[0] if self.phase == 'clue' else None,
             'impostor': self.impostor if is_shown else None,

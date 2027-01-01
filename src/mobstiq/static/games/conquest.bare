@@ -203,12 +203,19 @@ function conquestMap(game, selected, target, sources, targets):
             arrayPush(marks, uiShape('path', {'class': 'land-mark' + mark, 'd': objectGet(land, 'shape')}))
         endif
 
-        # The troops
+        # The troops, and whose they are - the colors aren't enough for everyone
+        owner = objectGet(land, 'owner')
         x = objectGet(land, 'x')
         y = objectGet(land, 'y')
         chance = if(isTarget, objectGet(targets, key))
         arrayPush(tokens, uiShape('circle', {'class': 'troops', 'cx': x, 'cy': y, 'r': 15}))
         arrayPush(tokens, uiShape('text', {'class': 'troop-count', 'x': x, 'y': y + 1}, objectGet(land, 'troops')))
+        if owner != null:
+            arrayPush(tokens, \
+                uiShape('circle', {'class': 'land-owner', 'cx': x - 15, 'cy': y - 13, 'r': 9.5, 'fill': fill}), \
+                uiShape('text', {'class': 'land-avatar', 'x': x - 15, 'y': y - 12.5}, objectGet(arrayGet(objectGet(game, 'players'), owner), 'avatar')) \
+            )
+        endif
         if chance != null:
             arrayPush(tokens, uiShape('text', {'class': 'chance', 'x': x, 'y': y + 24}, chance + '%'))
         endif

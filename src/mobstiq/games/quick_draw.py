@@ -5,7 +5,7 @@
 Quick Draw
 """
 
-from ..game import InvalidMove, RoundGame
+from ..game import TIMES, InvalidMove, RoundGame
 
 
 ROUNDS = 6
@@ -35,16 +35,17 @@ class QuickDraw(RoundGame):
         'group': 'Action',
         'minPlayers': 2,
         'maxPlayers': 12,
+        'underdogs': True,
         'description': 'Wait for it... wait for it... DRAW! And don\'t shoot at a duck.',
         'rules': [
             'Watch your phone. When it says DRAW, tap it as fast as you can.',
             'It might say something else first. If you tap too early, you\'re out of the round.',
             f'Whoever\'s winning is wanted. Draw faster than they do for a bounty of {BOUNTY} points.',
-            f'The faster you are, the more you score. There are {ROUNDS} rounds, and the last is worth {LAST_MULTIPLE} times as much.'
+            f'The faster you are, the more you score. There are {ROUNDS} rounds, and the last is worth {TIMES[LAST_MULTIPLE]}. '
+            'The most points wins.'
         ]
     }
     POLL = 80
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -101,7 +102,7 @@ class QuickDraw(RoundGame):
     def end_round(self):
         """Show the round's times and score them"""
         fastest = sorted((ms, seat) for seat, ms in self.times.items() if ms is not None)
-        multiple = LAST_MULTIPLE if self.round == ROUNDS else 1
+        multiple = self.multiple(ROUNDS, LAST_MULTIPLE)
         places = [seat for _, seat in fastest]
         self.gains = {seat: max(1, POINTS - place) * multiple for place, seat in enumerate(places)}
         if self.wanted is not None:
@@ -131,11 +132,11 @@ class QuickDraw(RoundGame):
 
 
     def status(self, seat):
-        if self.phase == 'reveal':
-            return f'Round {self.round} of {ROUNDS}'
         if seat in self.times:
             return 'Too early!' if self.times[seat] is None else 'Nice shot!'
-        return 'Steady…' if self.phase == 'steady' else ''
+        if self.phase == 'reveal':
+            return 'Too slow!' if seat is not None else 'Who was fastest?'
+        return 'Steady…' if self.phase == 'steady' else 'DRAW!'
 
 
     def prompt(self, seat):
@@ -147,7 +148,7 @@ class QuickDraw(RoundGame):
 
 
     def view(self, seat):
-        view = {'phase': self.phase, 'round': self.round, 'word': self.word, 'wanted': self.wanted}
+        view = {'phase': self.phase, **self.view_round(ROUNDS, LAST_MULTIPLE), 'word': self.word, 'wanted': self.wanted}
         if seat is not None:
             view['tapped'] = seat in self.times
             view['ms'] = self.times.get(seat)

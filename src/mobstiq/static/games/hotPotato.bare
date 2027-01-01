@@ -6,6 +6,9 @@ include '../ui.bare'
 
 # Render Hot Potato
 function hotPotatoRender(game):
+    if uiIsDone(game):
+        return null
+    endif
     view = objectGet(game, 'view')
     potatoes = objectGet(view, 'potatoes')
     seat = objectGet(game, 'seat')

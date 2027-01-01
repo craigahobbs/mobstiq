@@ -98,7 +98,11 @@ class TestRender(unittest.TestCase):
         }
         self.logs.clear()
         elements = self.call('mobstiqRenderGame', front_end_game)
-        self.assertIsNotNone(self.call('elementModelValidate', elements))
+        if elements is None:
+            # Only a phone can have nothing to show, and only once the game is over
+            self.assertTrue(seat is not None and game.winners is not None)
+        else:
+            self.assertIsNotNone(self.call('elementModelValidate', elements))
         self.assertListEqual(self.logs, [])
 
         # A hint is something that the player can see

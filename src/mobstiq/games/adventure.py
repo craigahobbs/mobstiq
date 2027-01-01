@@ -70,7 +70,8 @@ class Adventure(Game):
             'Tap where you want to go on the map, or steer with the pad. Walk into things to use them, and into people to talk.',
             "Monsters move when you do. Don't stand in the red - step aside, and hit them while they're dizzy.",
             'Rest by a fire to get your hearts back. The monsters come back, too.',
-            "It's a big adventure, and it's saved for you as you go. Leave whenever you like, and come back to where you were."
+            "Bring back the sun to win. It's a big adventure, and it's saved for you as you go. Leave whenever you like, and come back to "
+            'where you were.'
         ]
     }
     SAVE_VERSION = 1

@@ -9,6 +9,9 @@ echoSounds = ['noteC4', 'noteE4', 'noteG4', 'noteC5']
 
 # Render Echo
 function echoRender(game):
+    if uiIsDone(game):
+        return null
+    endif
     view = objectGet(game, 'view')
     pads = []
     if objectHas(game, 'seat'):

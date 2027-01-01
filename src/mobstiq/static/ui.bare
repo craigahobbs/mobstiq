@@ -188,6 +188,12 @@ function uiIsWaiting(game):
 endfunction
 
 
+# Is the game over, on a phone? Its controls, and what was only true while it was played, aren't shown then.
+function uiIsDone(game):
+    return objectHas(game, 'seat') && objectGet(game, 'phase') == 'over'
+endfunction
+
+
 # The button for a player that's done looking at a puzzle that's solved (see "start_look")
 function uiNext(game):
     return if(uiIsWaiting(game), uiButton('button big', 'Next', uiMove(game, {'next': true})))
@@ -357,12 +363,14 @@ function uiGain(gain):
 endfunction
 
 
-# The number of the round, if the game has them, and what its points are multiplied by
-function uiRound(name, round, rounds, multiple):
-    return uiDiv('round', [ \
-        name + ' ' + round + ' of ' + rounds, \
+# The number of the round, if there's more than one, and what its points are multiplied by - see "view_round" in game.py
+function uiRound(name, view):
+    rounds = objectGet(view, 'rounds')
+    multiple = objectGet(view, 'multiple')
+    return if(rounds > 1, uiDiv('round', [ \
+        name + ' ' + objectGet(view, 'round') + ' of ' + rounds, \
         if(multiple > 1, uiSpan('multiple', multiple + '× points!')) \
-    ])
+    ]))
 endfunction
 
 

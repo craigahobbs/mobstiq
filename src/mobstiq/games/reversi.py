@@ -5,7 +5,7 @@
 Reversi
 """
 
-from ..game import InvalidMove, TurnGame, get_rays, move_int
+from ..game import COLORS, InvalidMove, TurnGame, get_rays, move_int
 
 
 # The eight directions, as row and column steps
@@ -92,10 +92,10 @@ class Reversi(TurnGame):
         if seat is None:
             return 'Trap their discs between two of yours to flip them. The most discs wins.'
         if seat != self.turn:
-            return 'You can\'t move, so you\'re skipped' if self.is_again else None
+            return 'You can\'t move, so you\'re skipped' if self.is_again else f'You\'re {COLORS[seat]}'
         if self.is_again:
             return f'{self.names[1 - seat]} can\'t move. Go again!'
-        return 'Tap a dot. Their discs between it and yours will flip.'
+        return f'You\'re {COLORS[seat]}. Tap a dot, and their discs between it and yours will flip.'
 
 
     def view(self, seat):

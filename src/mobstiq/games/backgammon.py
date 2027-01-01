@@ -9,7 +9,7 @@ Each player has their own list of how many of their checkers are on each point. 
 point is the other player's point 25 minus it.
 """
 
-from ..game import InvalidMove, TurnGame, move_int
+from ..game import COLORS, InvalidMove, TurnGame, move_int
 
 
 # The points off the board, and the bar where a checker that's hit waits. A checker is home if it's on this point or lower.
@@ -199,14 +199,14 @@ class Backgammon(TurnGame):
             return 'Get all of your checkers around the board, and off of it. Land on one that\'s alone to send it back.'
         stuck = f'{self.names[self.stuck]} can\'t move. ' if self.stuck is not None and self.stuck != seat else ''
         if seat != self.turn:
-            return 'You can\'t move!' if self.stuck == seat else None
+            return 'You can\'t move!' if self.stuck == seat else f'You\'re {COLORS[seat]}'
         if not self.moves:
             return f'{stuck}Roll the dice!'
         if self.checkers[seat][BAR]:
             return 'You were hit! That checker has to come back in first.'
         if any(OFF in targets for targets in self.moves.values()):
             return 'They\'re all home. Take them off the board!'
-        return 'Tap a checker, and then where it goes. Your home is at the bottom right.'
+        return f'You\'re {COLORS[seat]}. Tap a checker, and then where it goes. Home is at the bottom right.'
 
 
     def view(self, seat):

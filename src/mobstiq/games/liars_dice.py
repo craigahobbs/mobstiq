@@ -127,6 +127,10 @@ class LiarsDice(TurnGame):
             self.roll()
 
 
+    def status(self, seat):
+        return super().status(seat) if self.call is None else 'Who was right?'
+
+
     def prompt(self, seat):
         if self.call is not None:
             return None

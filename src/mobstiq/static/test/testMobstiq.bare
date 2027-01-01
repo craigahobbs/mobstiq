@@ -17,7 +17,7 @@ include 'testHelpers.bare'
 testInfos = { \
     'mines': { \
         'name': 'mines', 'title': 'Minefield', 'emoji': '💣', 'color': '#0ea5e9', 'group': 'Puzzles', \
-        'description': 'Dig!', 'rules': ['Dig up the field.', 'Flag the mines.'], 'minPlayers': 1, 'maxPlayers': 8 \
+        'description': 'Dig!', 'rules': ['Dig up the field.', 'Flag the mines.'], 'minPlayers': 1, 'maxPlayers': 8, 'underdogs': true \
     }, \
     'ticTacToe': { \
         'name': 'ticTacToe', 'title': 'Tic Tac Toe', 'emoji': '⭕', 'color': '#ec4899', 'group': 'Classics', \
@@ -1076,6 +1076,7 @@ async function testMobstiqPhone_info():
         '    ul.rules', \
         '      li "Dig up the field."', \
         '      li "Flag the mines."', \
+        '      li "🐶 Haven\'t won in a while? You get bonus points."', \
         '    button.button.big @click "Let\'s play!"', \
         '    button.button.plain @click "Back"', \
         '  button.music.off title=Turn the music on @click "♫"' \

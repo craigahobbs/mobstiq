@@ -67,7 +67,10 @@ class TestDoodle(GameTestCase):
         game = self.create_words(3)
         game.play(1, {'guess': 'a  banana'})
         self.assertDictEqual(
-            game.view(1), {'phase': 'draw', 'drawer': 0, 'guessing': True, 'letters': [3, 3], 'last': 'a banana', 'gain': None}
+            game.view(1), {
+                'phase': 'draw', 'drawer': 0, 'round': 1, 'rounds': 3, 'multiple': 1, 'guessing': True, 'letters': [3, 3],
+                'last': 'a banana', 'gain': None
+            }
         )
         self.assertIsNone(game.view(2)['last'])
         self.assertListEqual(game.view(None)['guesses'], [{'seat': 1, 'guess': 'a banana'}])
@@ -185,6 +188,7 @@ class TestFibs(GameTestCase):
         self.assertEqual(game.phase, 'reveal')
         self.assertListEqual(game.scores, [TRUTH_POINTS + 2 * FOOL_POINTS, 2 * FOOL_POINTS, FOOL_POINTS, 0])
         self.assertDictEqual(game.view(None)['options'][options['cow']], {'text': 'cow', 'authors': [0, 1], 'voters': [2, 3]})
+        self.assertEqual(game.status(0), 'It was moon!')
 
 
     def test_over(self):
@@ -227,6 +231,9 @@ class TestHiveMind(GameTestCase):
         self.assertEqual(game.view(0)['gain'], 2 * MATCH_POINTS)
         self.assertEqual(game.view(3)['gain'], 0)
         self.assertEqual(game.events[-1]['sound'], 'success')
+        self.assertEqual(game.status(0), 'A match!')
+        self.assertEqual(game.status(3), 'No match')
+        self.assertEqual(game.status(None), 'Who picked what?')
 
 
     def test_over(self):
@@ -312,7 +319,8 @@ class TestImpostor(GameTestCase):
         game.play(0, {'guess': (choices.index(game.word) + 1) % 8})
         self.assertEqual(game.view(None)['result'], 'caught')
         self.assertEqual(game.view(None)['word'], game.word)
-        self.assertEqual(game.status(0), '')
+        self.assertEqual(game.status(0), 'It was you!')
+        self.assertEqual(game.status(None), 'It was P0!')
         self.assertListEqual(game.scores, [0] + [VOTE_POINTS + CREW_POINTS] * 3)
 
         # Someone else is the next impostor
@@ -424,6 +432,9 @@ class TestTrivia(GameTestCase):
         self.assertListEqual(game.scores, [RIGHT_POINTS + TRIVIA_FAST_POINTS, RIGHT_POINTS + TRIVIA_FAST_POINTS // 2, 0])
         self.assertEqual(game.view(None)['right'], right)
         self.assertListEqual(game.view(None)['picks'][right], [0, 1])
+        self.assertEqual(game.status(0), 'You got it!')
+        self.assertEqual(game.status(2), f'It\'s {game.choices[right]}!')
+        self.assertEqual(game.status(None), f'It\'s {game.choices[right]}!')
         self.assertEqual(game.view(2)['gain'], 0)
         self.assert_invalid(game, 0, {'choice': right})
 

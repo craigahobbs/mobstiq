@@ -5,7 +5,7 @@
 Mine Field
 """
 
-from ..game import InvalidMove, RoundGame, move_int
+from ..game import TIMES, InvalidMove, RoundGame, move_int
 
 
 COLUMNS = 9
@@ -48,16 +48,16 @@ class Mines(RoundGame):
         'group': 'Puzzles',
         'minPlayers': 1,
         'maxPlayers': 8,
+        'underdogs': True,
         'description': 'Clear the field together, all at once. What could go wrong?',
         'rules': [
             'Everyone digs in the same field at the same time. A number is how many mines are around it.',
             'Know where a mine is? Switch to flags and mark it.',
             f'Each square you clear is a point, up to {MAX_POINTS} at a time. A mine costs you {MINE_POINTS} - and a little rest.',
-            f'There are two or three fields, and the last one\'s squares are worth {LAST_MULTIPLE} times as much. '
-            f'On your own, there\'s one, and you have {LIVES} lives.'
+            f'There are two or three fields, and the last one\'s squares are worth {TIMES[LAST_MULTIPLE]}. The most points '
+            f'wins. On your own, there\'s one, and you have {LIVES} lives.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -144,7 +144,7 @@ class Mines(RoundGame):
                 self.flags.discard(cell)
                 if not self.count_mines(cell):
                     cells.extend(near_cells(cell))
-        multiple = LAST_MULTIPLE if self.round == self.fields > 1 else 1
+        multiple = self.multiple(self.fields, LAST_MULTIPLE)
         self.scores[seat] += multiple * min(MAX_POINTS, len(self.opened) - opened)
         if len(self.opened - self.mines) == COLUMNS * ROWS - MINES:
             if self.round == self.fields:
@@ -166,8 +166,7 @@ class Mines(RoundGame):
             return super().status(seat)
         if seat is not None and self.now < self.stuns[seat]:
             return 'Boom! Take a rest…'
-        field = f'Field {self.round} of {self.fields} - ' if self.fields > 1 else ''
-        return f'{field}{MINES - len(self.flags) - len(self.mines & self.opened)} mines left'
+        return f'{MINES - len(self.flags) - len(self.mines & self.opened)} mines left'
 
 
     def prompt(self, seat):
@@ -191,6 +190,7 @@ class Mines(RoundGame):
             else:
                 cells.append('flag' if cell in self.flags else None)
         return {
+            **self.view_round(self.fields, LAST_MULTIPLE),
             'columns': COLUMNS,
             'rows': ROWS,
             'cells': cells,

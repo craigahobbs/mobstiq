@@ -3,6 +3,7 @@
 
 import importlib.resources
 import json
+import os
 import random
 import unittest
 
@@ -40,13 +41,24 @@ class TestGames(unittest.TestCase):
                 self.assertEqual(game_class.INFO.get('computer', False), game_class.INFO['name'] in COMPUTERS)
 
 
+    # The checks that are marked "(test)" in SKILL.md, the checklist for games, are in the tests below
+
+
     def test_teach(self):
         # Someone that's never played a game can tell what it's about, and what to do. What the screens say is short.
+        with open(os.path.join(os.path.dirname(__file__), '..', '..', 'README.md'), encoding='utf-8') as fh_readme:
+            readme = fh_readme.read()
         for game_class in GAMES:
             with self.subTest(game=game_class.INFO['name']):
                 rules = game_class.INFO['rules']
                 self.assertTrue(2 <= len(rules) <= 7)
                 self.assertLessEqual(sum(map(len, rules)), 700)
+                self.assertLessEqual(len(game_class.INFO['description']), 70)
+                self.assertIn(game_class.INFO['description'], readme)
+
+                # The rules say how to win, and what the last round is worth in the same words
+                self.assertRegex(' '.join(rules), r'(?i)\bwin(s|ner)?\b')
+                self.assertNotRegex(' '.join(rules), r'times as (much|many)')
                 count = game_class.INFO['minPlayers']
                 game = create_game(game_class, count)
                 states = [game.state(seat) for seat in (None, *range(count))]
@@ -90,7 +102,14 @@ class TestGames(unittest.TestCase):
             if game.winners is None and rand.random() < 0.2:
                 simulation.leave(rand.choice(game.seats()))
             for seat in (None, *range(count)):
-                json.dumps(game.state(seat))
+                state = game.state(seat)
+                json.dumps(state)
+
+                # Everyone always knows what's happening
+                if game.winners is None and seat not in game.gone:
+                    self.assertTrue(state['status'])
+                self.assertLessEqual(len(state.get('prompt', '')), 110)
+                self.assertEqual('round' in state['view'], 'multiple' in state['view'])
         self.assertIsNone(game.alarm)
         self.assertTrue(set(game.winners) <= set(range(count)))
 

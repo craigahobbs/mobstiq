@@ -11,7 +11,7 @@ function fibsRender(game):
     isPhone = objectHas(game, 'seat')
     isAnswering = objectGet(view, 'answering') && objectHas(game, 'moveFn')
     question = [ \
-        uiRound('Fact', objectGet(view, 'round'), objectGet(view, 'rounds'), objectGet(view, 'multiple')), \
+        uiRound('Fact', view), \
         uiDiv('question', objectGet(view, 'fact')) \
     ]
 

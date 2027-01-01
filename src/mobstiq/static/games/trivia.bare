@@ -8,7 +8,7 @@ include '../ui.bare'
 function triviaRender(game):
     view = objectGet(game, 'view')
     question = [ \
-        uiRound('Question', objectGet(view, 'round'), objectGet(view, 'rounds'), objectGet(view, 'multiple')), \
+        uiRound('Question', view), \
         uiDiv('category-label', objectGet(view, 'category')), \
         uiDiv('question', objectGet(view, 'question')) \
     ]

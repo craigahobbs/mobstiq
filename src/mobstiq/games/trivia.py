@@ -5,7 +5,7 @@
 Trivia Blitz
 """
 
-from ..game import RoundGame, move_int
+from ..game import TIMES, RoundGame, move_int
 from .trivia_questions import QUESTIONS
 
 
@@ -30,14 +30,14 @@ class Trivia(RoundGame):
         'group': 'Party',
         'minPlayers': 1,
         'maxPlayers': 20,
+        'underdogs': True,
         'description': 'Ten questions. Know it, or guess fast and look confident.',
         'rules': [
             'The question is on the big screen. Tap your answer on your phone.',
             'Right answers score more the faster you are. Wrong answers score nothing, so guess!',
-            f'There are {ROUNDS} questions, and the last is worth {LAST_MULTIPLE} times as much. The most points wins.'
+            f'There are {ROUNDS} questions, and the last is worth {TIMES[LAST_MULTIPLE]}. The most points wins.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -78,7 +78,7 @@ class Trivia(RoundGame):
         gain = 0
         if choice == self.right and self.phase == 'ask':
             gain = RIGHT_POINTS + round(FAST_POINTS * (self.deadline - self.now) / QUESTION_SECONDS)
-            gain *= LAST_MULTIPLE if self.round == ROUNDS else 1
+            gain *= self.multiple(ROUNDS, LAST_MULTIPLE)
         if seat in self.waiting():
             self.gains[seat] = gain
             self.picks[seat] = choice
@@ -95,6 +95,12 @@ class Trivia(RoundGame):
             self.next_round(ROUNDS)
 
 
+    def status(self, seat):
+        if self.phase == 'reveal':
+            return 'You got it!' if self.gains.get(seat) else f'It\'s {self.choices[self.right]}!'
+        return super().status(seat)
+
+
     def prompt(self, seat):
         if self.phase == 'ask' and (seat is None or seat in self.waiting()):
             return 'Tap the right answer on your phone - the faster you are, the more points you get' if seat is None else 'Be quick!'
@@ -105,9 +111,7 @@ class Trivia(RoundGame):
         category, question, *_ = self.questions[self.round - 1]
         is_reveal = self.phase == 'reveal'
         view = {
-            'round': self.round,
-            'rounds': ROUNDS,
-            'multiple': LAST_MULTIPLE if self.round == ROUNDS else 1,
+            **self.view_round(ROUNDS, LAST_MULTIPLE),
             'category': category,
             'question': question,
             'choices': self.choices,

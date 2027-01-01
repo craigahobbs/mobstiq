@@ -232,7 +232,7 @@ class TestHotPotato(GameTestCase):
     def test_throw(self):
         game = create_game(HotPotato, 3)
         self.assertEqual(game.status(0), 'Look innocent…')
-        self.assertEqual(game.status(None), '')
+        self.assertEqual(game.status(None), 'It\'s ticking…')
         self.assert_invalid(game, 0, {'choice': 0})
         game.advance(game.alarm)
         holder = game.view(None)['potatoes'][0]['holder']
@@ -339,7 +339,7 @@ class TestQuickDraw(GameTestCase):
         self.assertIsNone(game.view(0)['word'])
         game.advance(game.alarm)
         self.assertEqual(game.view(0)['word'], 'DRAW!')
-        self.assertEqual(game.status(0), '')
+        self.assertEqual(game.status(0), 'DRAW!')
         self.assertTrue(game.view(3)['tapped'])
 
         # The phone's time is used, unless it can't be right
@@ -352,7 +352,7 @@ class TestQuickDraw(GameTestCase):
         game.play(2, {'ms': 'fast'})
         self.assertEqual(game.phase, 'reveal')
         self.assertDictEqual(game.view(None), {
-            'phase': 'reveal', 'round': 1, 'word': 'DRAW!', 'wanted': None, 'times': [
+            'phase': 'reveal', 'round': 1, 'rounds': ROUNDS, 'multiple': 1, 'word': 'DRAW!', 'wanted': None, 'times': [
                 {'seat': 1, 'ms': 250, 'gain': POINTS},
                 {'seat': 0, 'ms': 300, 'gain': POINTS - 1},
                 {'seat': 2, 'ms': 400, 'gain': POINTS - 2},
@@ -361,7 +361,8 @@ class TestQuickDraw(GameTestCase):
         })
         self.assertEqual(game.view(0)['ms'], 300)
         self.assertEqual(game.view(0)['gain'], POINTS - 1)
-        self.assertEqual(game.status(0), 'Round 1 of 6')
+        self.assertEqual(game.status(0), 'Nice shot!')
+        self.assertEqual(game.status(None), 'Who was fastest?')
         self.assert_invalid(game, 0, {})
 
 
@@ -480,6 +481,7 @@ class TestSnakes(GameTestCase):
         game.apples.append([12, 10])
         self.step(game)
         self.assertTrue(game.view(None)['frenzy'])
+        self.assertEqual(game.status(None), 'Feeding frenzy!')
         self.assertListEqual(game.scores, [APPLE_POINTS + FRENZY_POINTS])
 
 
@@ -489,6 +491,8 @@ class TestSnakes(GameTestCase):
         self.step(game)
         self.assertListEqual(game.scores, [3])
         self.assertFalse(game.view(0)['alive'])
+        self.assertEqual(game.status(0), 'You crashed!')
+        self.assertEqual(game.status(None), 'Eat the apples!')
         self.assertIn([COLUMNS - 1, 10], game.apples)
         self.assert_invalid(game, 0, {'turn': 0})
 

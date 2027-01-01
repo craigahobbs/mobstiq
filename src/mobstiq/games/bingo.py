@@ -41,7 +41,7 @@ class Bingo(Game):
         'description': 'Listen for your numbers. Be the first to shout it!',
         'rules': [
             'The big screen calls a number every few seconds. If it\'s on your card, tap it.',
-            'Five in a row - across, down, or diagonally - is a bingo. Hit the BINGO button before anyone else!',
+            'Five in a row - across, down, or diagonally - is a bingo. Hit the BINGO button before anyone else to win!',
             f'A false bingo? You sit out for {PENALTY_CALLS} calls.'
         ]
     }

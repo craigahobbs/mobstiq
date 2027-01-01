@@ -92,7 +92,7 @@ unittestRunTest('testBingoRender_phone')
 function testDoodleRender_main():
     # The last guess is first
     view = { \
-        'phase': 'draw', 'drawer': 0, 'hint': '_a_', \
+        'phase': 'draw', 'drawer': 0, 'round': 1, 'rounds': 3, 'multiple': 1, 'hint': '_a_', \
         'strokes': [{'color': '#1f2430', 'points': [1, 2, 3, 4]}, {'color': '#f03e4d', 'points': [5, 6]}], \
         'guesses': [{'seat': 1, 'guess': 'dog'}, {'seat': 2, 'guess': 'cow'}], \
         'gains': [{'seat': 2, 'gain': 100}] \
@@ -105,6 +105,7 @@ function testDoodleRender_main():
         '        polyline points=1 2 3 4 stroke=#1f2430', \
         '        polyline points=5 6 5 6 stroke=#f03e4d', \
         '  div.doodle-side', \
+        '    div.round "Drawing 1 of 3"', \
         '    div.word "_A_"', \
         '    div.rows', \
         '      div.player.good style=--p: #ffc21a', \
@@ -235,6 +236,12 @@ function testDoodleRender_reveal():
     unittestDeepEqual(testOutline(doodleRender(testPhone(view, {'waiting': []}))), ['div.gain "No points this time"'])
 endfunction
 unittestRunTest('testDoodleRender_reveal')
+
+
+function testDoodleRender_done():
+    unittestEqual(doodleRender(testPhone({}, {'phase': 'over', 'waiting': []})), null)
+endfunction
+unittestRunTest('testDoodleRender_done')
 
 
 #
@@ -414,7 +421,7 @@ unittestRunTest('testHiveMindRender')
 # Create an Impostor view
 function testImpostorView(members):
     view = { \
-        'round': 1, 'rounds': 3, 'category': 'Jobs', 'speaker': null, 'impostor': null, 'votes': [], 'result': null, 'word': null \
+        'round': 1, 'rounds': 3, 'multiple': 1, 'category': 'Jobs', 'speaker': null, 'impostor': null, 'votes': [], 'result': null, 'word': null \
     }
     return objectAssign(view, members)
 endfunction

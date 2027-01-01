@@ -20,6 +20,7 @@ The build uses [python-build](https://github.com/craigahobbs/python-build). On f
 | `make test-app` | BareScript checks: static analysis (`bare -x` on `static/*.bare`, `static/games/*.bare`, and the test files, `bare -s` on `runTests.bare`), then the BareScript unit tests (`bare -d`). **Fails below 100% coverage.** |
 | `make test-app TEST=testMobstiqRender` | Run a single BareScript test |
 | `make fun ARGS='-g chess'` | Bots play the games to measure how much fun they are (all of them without `-g`, which takes a while) |
+| `make stage ARGS='-g chess -t 80'` | See a game's screens, part way through it (`-n` sets the number of players, `-t` the percent of the game) |
 | `make picosong` | Download picosong's package again, for a new `PICOSONG_VERSION` |
 | `make run ARGS='-n -v'` | Run the app locally (`-n` skips opening a browser, `-v` turns on access logging, `-p` sets the port, `-c` sets the config file) |
 
@@ -61,20 +62,13 @@ A game whose `INFO` has `'fill': True` can start with too few players, and the c
 
 A page can be rendered at any time, which replaces all of its elements, so anything that a player is part way through is kept in the game's `local` object (`uiLocal`, `uiSetLocal`), and long CSS animations are given a start time.
 
-## Adding a game
+## Adding, changing, or checking a game
 
-1. Rules: `src/mobstiq/games/<name>.py` and `GAMES`. `INFO` is the `GameInfo` struct in `mobstiq.smd`. Override `move` (or `take_turn`), `view`, and `timeout` and `left` if needed. `view(None)` is the main screen's. `prompt` says what to do, and `finish` why it's over. An invalid move raises `InvalidMove` and must not change the game. `tic_tac_toe.py` is the simplest example.
-2. Look: `src/mobstiq/static/games/<name>.bare` with a `<name>Render(game)` function, included in `mobstiq.bare`. Its styles go in `mobstiq.css`. Games in `GAMES` are registered as statics automatically, but any other new file in `static/` needs an `add_static` call in `Mobstiq.__init__`, and its extension in `[tool.setuptools.package-data]` in `pyproject.toml`.
-3. A song: `src/mobstiq/static/songs/<name>.md`. Add it and the look to the expected request list in `src/tests/test_app.py`.
-4. A bot in `src/tests/bots.py`. `test_games.py` and `test_render.py` then play the game with players leaving, and check every screen.
-5. Tests of the rules in `src/tests/test_games_*.py`, and of the look in `static/test/testGames*.bare`.
-6. `make fun ARGS='-g <name>'`, and tune the game until everyone has fun.
-
-To give a game a computer player, set `'computer': True` in its `INFO`, add its file in `computers/` to `COMPUTERS`, use `uiAdvice` on the elements that make its moves, and add its position to `POSITIONS` in `src/tests/test_computers.py`, which checks it against the game's rules. Play its levels against each other, and tune `LEVELS` until each clearly beats the one below.
+Read [`SKILL.md`](SKILL.md) first. It has the steps for adding a game, and the checklist that every game is held to - what its screens say, what they look like, and how fair and fun it is - with how to check each item. Run a game that you changed through it.
 
 ## Fun
 
-`src/tests/fun.py` measures how much fun each player has, from zero to 100, with bots of different skills in `src/tests/bots.py`. A player that has 60 or more had fun. The ingredients are at the top of the file. It's how the games were tuned: no one is eliminated early or waits long, and the last round is worth more, so there's hope until the end. `Game.UNDERDOGS` gives a bonus to players that haven't won in a while, in the party, action, and puzzle games (except Bingo and Echo).
+`src/tests/fun.py` measures how much fun each player has, from zero to 100, with bots of different skills in `src/tests/bots.py`. A player that has 60 or more had fun. The ingredients are at the top of the file. It's how the games were tuned: no one is eliminated early or waits long, and the last round is worth more, so there's hope until the end. A game whose `INFO` has `'underdogs': True` gives a bonus to players that haven't won in a while - the party, action, and puzzle games do, except Bingo and Echo.
 
 It's a stand-in for people. It finds long waits, foregone conclusions, and players that never win. It can't tell if something is funny, and shallow bots underrate the strategy classics.
 

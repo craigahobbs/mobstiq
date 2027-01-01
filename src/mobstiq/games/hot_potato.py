@@ -37,15 +37,16 @@ class HotPotato(Game):
         'group': 'Action',
         'minPlayers': 2,
         'maxPlayers': 12,
+        'underdogs': True,
         'description': 'It\'s ticking. Find the match and throw it at someone. Anyone!',
         'rules': [
             'If you\'re holding a hot potato, find the matching picture on your phone.',
             f'Then choose who to throw it to - that\'s {THROW_POINTS} point. No one knows when it will blow!',
-            f'If it blows up in your hands, you lose {-BOOM_POINTS} points. The bigger the party, the more potatoes there are.'
+            f'If it blows up in your hands, you lose {-BOOM_POINTS} points. The big screen counts the blasts that are left. '
+            'After the last one, the most points wins.'
         ]
     }
     POLL = 120
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -150,7 +151,7 @@ class HotPotato(Game):
     def status(self, seat):
         if seat in self.puzzles:
             return 'Throw it!' if self.puzzles[seat]['found'] else 'Find the match!'
-        return 'Look innocent…' if seat is not None else ''
+        return 'Look innocent…' if seat is not None else 'It\'s ticking…'
 
 
     def prompt(self, seat):

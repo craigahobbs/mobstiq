@@ -6,6 +6,9 @@ include '../ui.bare'
 
 # Render Thumb Derby
 function derbyRender(game):
+    if uiIsDone(game):
+        return null
+    endif
     view = objectGet(game, 'view')
     phase = objectGet(view, 'phase')
     gains = objectGet(view, 'gains')
@@ -15,9 +18,10 @@ function derbyRender(game):
         endif
 
         # The feet are tapped even when the light is red - that's the game
+        foot = if(phase == 'red', '✋', '🦶')
         return uiDiv('feet ' + phase + if(objectGet(view, 'turbo'), ' turbo', ''), [ \
-            uiButton('foot', '🦶', uiMove(game, {'foot': 0}), null, 'pointerdown'), \
-            uiButton('foot', '🦶', uiMove(game, {'foot': 1}), null, 'pointerdown') \
+            uiButton('foot', foot, uiMove(game, {'foot': 0}), null, 'pointerdown'), \
+            uiButton('foot', foot, uiMove(game, {'foot': 1}), null, 'pointerdown') \
         ])
     endif
 
@@ -32,6 +36,5 @@ function derbyRender(game):
             if(gains != null && arrayGet(gains, seat), uiSpan('points', '+' + arrayGet(gains, seat))) \
         ], '--x: ' + steps), '--p: ' + uiColor(seat)))
     endfor
-    heat = uiRound('Heat', objectGet(view, 'heat'), objectGet(view, 'heats'), if(objectGet(view, 'heat') == objectGet(view, 'heats'), 2, 1))
-    return uiDiv('derby', [heat, uiDiv('signal ' + phase), uiDiv('lanes', lanes)])
+    return uiDiv('derby', [uiRound('Heat', view), uiDiv('signal ' + phase, if(phase == 'red', '✋')), uiDiv('lanes', lanes)])
 endfunction

@@ -6,6 +6,9 @@ include '../ui.bare'
 
 # Render Quick Draw
 function quickDrawRender(game):
+    if uiIsDone(game):
+        return null
+    endif
     view = objectGet(game, 'view')
     phase = objectGet(view, 'phase')
     word = objectGet(view, 'word')
@@ -26,12 +29,12 @@ function quickDrawRender(game):
                 if(gain, uiSpan('points', '+' + gain)) \
             ]))
         endfor
-        return uiDiv('rows', rows)
+        return [uiRound('Round', view), uiDiv('rows', rows)]
     endif
 
     poster = if(wanted != null, uiDiv('poster', ['WANTED ', uiPlayer(game, wanted)]))
     if !objectHas(game, 'seat'):
-        return uiDiv('duel' + if(isDraw, ' fire', ''), [uiDiv('duel-word', if(word == null, '🤠', word)), poster])
+        return uiDiv('duel' + if(isDraw, ' fire', ''), [uiRound('Round', view), uiDiv('duel-word', if(word == null, '🤠', word)), poster])
     endif
     if objectGet(view, 'tapped'):
         return uiDiv('duel tapped', uiDiv('duel-word', quickDrawTime(objectGet(view, 'ms'))))

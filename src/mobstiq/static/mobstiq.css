@@ -100,6 +100,17 @@ button:disabled {
 .phone .stage:has(.contraption) {
     justify-content: flex-start;
 }
+
+/* Boards that have more than usual above or below them - without this, the buttons are off of the bottom of most phones */
+.phone .stage:has(.board.bingo) {
+    --max-height: 49dvh;
+}
+.phone .stage:has(.backgammon) {
+    --max-height: 54dvh;
+}
+.phone .stage:has(.board.mines) {
+    --max-height: 62dvh;
+}
 .phone .stage.waiting:not(:has(.adventure, .contraption)) {
     animation: turn 0.5s ease-out;
 }
@@ -113,7 +124,9 @@ button:disabled {
     flex: 1;
     min-height: 0;
 }
-.main .stages .stage {
+
+/* Boards that have a line above them */
+.main .stages .stage, .main .stage:has(> .round, > .lives) {
     --max-height: calc(100cqh - 3.4rem);
 }
 
@@ -368,8 +381,24 @@ button.player:active {
     gap: 0.2rem;
     font-size: min(1rem, 3.2cqh);
 }
+
+/* A lot of results are in two columns - the fastest are first, down the left */
+.main .stage > .rows:has(> :nth-child(9)), .main .quiz .rows:has(> :nth-child(5)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem 1rem;
+    max-width: 72rem;
+    font-size: 1.15rem;
+}
+.main .stage > .rows:has(> :nth-child(9)) {
+    grid: repeat(6, auto) / auto-flow 1fr;
+}
 .rows .player > .note {
     margin-left: auto;
+}
+.phone .rows .player-name {
+    flex: none;
+    max-width: 60%;
 }
 
 
@@ -502,6 +531,9 @@ button.player:active {
 .stage ~ .sound .sound-text {
     display: none;
 }
+.scores:has(~ .sound) {
+    padding: 0 3.5rem;
+}
 .lost {
     position: fixed;
     inset: auto 1rem 1rem;
@@ -557,6 +589,10 @@ button.player:active {
 }
 .main .scores {
     font-size: 1.15rem;
+}
+.main .scores:has(> :nth-child(6)) {
+    gap: 0.5rem 0.6rem;
+    font-size: 1rem;
 }
 .main .scores.many {
     gap: 0.4rem 0.5rem;
@@ -897,9 +933,9 @@ button.player:active {
 }
 .fleet {
     container-type: inline-size;
-    width: 55%;
+    width: 40%;
 }
-.fleet .ocean-name {
+.phone .ocean-name {
     display: none;
 }
 .mancala {
@@ -1097,7 +1133,7 @@ button.pit {
 }
 .conquest-main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr) minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 2.6fr) minmax(0, 1fr);
     gap: 1.5rem;
     width: 100%;
     height: 100%;
@@ -1106,7 +1142,7 @@ button.pit {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 2rem;
+    gap: min(2rem, 3cqh);
 }
 .conquest-map {
     max-width: 100%;
@@ -1144,7 +1180,7 @@ button.pit {
     fill: rgb(255 255 255 / 0.18);
     stroke-dasharray: 5 5;
 }
-.troops, .troop-count, .realm-emoji, .chance {
+.troops, .troop-count, .land-owner, .land-avatar, .realm-emoji, .chance {
     pointer-events: none;
 }
 .troops {
@@ -1163,10 +1199,17 @@ button.pit {
     font-size: 15px;
     paint-order: stroke;
 }
-.realm-emoji {
+.land-owner {
+    stroke: white;
+    stroke-width: 1.5;
+}
+.land-avatar, .realm-emoji {
     font-size: 17px;
     text-anchor: middle;
     dominant-baseline: central;
+}
+.land-avatar {
+    font-size: 13px;
 }
 .attack {
     stroke: var(--gold);
@@ -1190,10 +1233,19 @@ button.pit {
 .conquest-players, .conquest-battle {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: min(0.5rem, 1cqh);
+}
+.conquest-players .avatar {
+    font-size: min(1.3em, 5cqh);
 }
 .phone .conquest-battle {
-    align-items: center;
+    flex-flow: row wrap;
+    justify-content: center;
+    gap: 0.5rem 1rem;
+}
+.phone .conquest-battle .note {
+    width: 100%;
+    text-align: center;
 }
 .conquest-row {
     display: flex;
@@ -1201,7 +1253,16 @@ button.pit {
     gap: 0.6rem;
 }
 .conquest-row .dice {
-    font-size: 0.75em;
+    gap: 0.3rem;
+}
+.conquest-row .die {
+    width: min(2.6rem, 9cqh);
+    height: min(2.6rem, 9cqh);
+}
+.phone .conquest-row .die {
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 0.45rem;
 }
 .conquest-lost {
     color: var(--gold);
@@ -1297,7 +1358,10 @@ button.pit {
 .contraption > svg {
     display: block;
     width: 100%;
-    max-height: 58dvh;
+    max-height: 42dvh;
+}
+.phone .contraption .title {
+    font-size: 1.7rem;
 }
 .contraption.done > svg {
     max-height: 34dvh;
@@ -1462,8 +1526,8 @@ button.pit {
 .gear-hole {
     fill: rgb(0 0 0 / 0.35);
 }
-.gear-mark {
-    font-size: 8px;
+.contraption .gear-mark, .panel .gear-mark {
+    font-size: 9.6px;
 }
 .turning {
     animation: spin linear infinite;
@@ -1524,7 +1588,7 @@ button.pit {
     stroke-width: 0.5;
 }
 .contraption .lever-mark, .panel .lever-mark {
-    font-size: 4.4px;
+    font-size: 5.4px;
 }
 .contraption .lever-mark.new, .panel .lever-mark.new {
     fill: var(--gold);
@@ -1588,8 +1652,7 @@ button.pit {
     fill: #5a4a78;
 }
 .contraption .hook-mark, .panel .hook-mark {
-    font-size: 3.6px;
-    opacity: 0.8;
+    font-size: 5.6px;
 }
 .dial {
     fill: white;
@@ -1731,11 +1794,12 @@ button.pit {
     opacity: 0.8;
 }
 .book-card {
-    padding: 0.35rem 0.6rem;
+    min-height: 2.3rem;
+    padding: 0 0.6rem;
     border-radius: 0.5rem;
     background: var(--glass);
     overflow: hidden;
-    font-size: 0.95rem;
+    font-size: min(0.95rem, 3.6cqw);
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1788,7 +1852,7 @@ button.pit {
     opacity: 0.75;
 }
 .lives {
-    font-size: 1.6rem;
+    font-size: 1.3rem;
 }
 .mine-cell {
     border: 0.05em solid rgb(0 0 0 / 0.25);
@@ -1900,6 +1964,9 @@ button.card {
 }
 .cards-main .card {
     zoom: 3;
+}
+.cards-main:has(.players > :nth-child(9)) .card {
+    zoom: 2.3;
 }
 .cards-main .pile .note {
     font-size: 1.6rem;
@@ -2175,7 +2242,10 @@ button.card {
     height: 100%;
 }
 .signal {
+    display: flex;
     flex: none;
+    align-items: center;
+    justify-content: center;
     width: 5rem;
     height: 5rem;
     margin: 0 auto;
@@ -2188,7 +2258,9 @@ button.card {
     box-shadow: 0 0 3rem #2fff7d;
 }
 .signal.red {
+    border-radius: 1rem;
     background: #ff2338;
+    font-size: 2.6rem;
     box-shadow: 0 0 3rem #ff2338;
 }
 .lanes {
@@ -2946,7 +3018,7 @@ button.pad:enabled:active, .pad.lit {
 }
 .colors {
     display: flex;
-    gap: 0.4rem;
+    gap: 0.2rem;
     width: 100%;
 }
 .color {
@@ -3049,6 +3121,7 @@ button.pad:enabled:active, .pad.lit {
     color: white;
 }
 .y, .tile-letter.y, .key.y {
+    border-radius: 50%;
     background: #d99a00;
     color: white;
 }

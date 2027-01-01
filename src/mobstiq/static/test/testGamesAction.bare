@@ -17,7 +17,7 @@ include 'testHelpers.bare'
 
 
 function testDerbyRender_main():
-    view = {'phase': 'green', 'heat': 1, 'heats': 3, 'turbos': [2], 'steps': [12, 40, 3]}
+    view = {'phase': 'green', 'round': 1, 'rounds': 3, 'multiple': 1, 'turbos': [2], 'steps': [12, 40, 3]}
     unittestDeepEqual(testOutline(derbyRender(testMain(view))), [ \
         'div.derby', \
         '  div.round "Heat 1 of 3"', \
@@ -42,7 +42,7 @@ unittestRunTest('testDerbyRender_main')
 
 
 function testDerbyRender_result():
-    view = {'phase': 'result', 'heat': 3, 'heats': 3, 'turbos': [], 'steps': [100, 95, 40], 'gains': [10, 6, 0]}
+    view = {'phase': 'result', 'round': 3, 'rounds': 3, 'multiple': 2, 'turbos': [], 'steps': [100, 95, 40], 'gains': [10, 6, 0]}
     unittestDeepEqual(testOutline(derbyRender(testMain(view))), [ \
         'div.derby', \
         '  div.round', \
@@ -72,19 +72,19 @@ unittestRunTest('testDerbyRender_result')
 
 async function testDerbyRender_phone():
     # The feet can be tapped when the light is red
-    view = {'phase': 'red', 'heat': 1, 'heats': 3, 'turbo': false}
+    view = {'phase': 'red', 'round': 1, 'rounds': 3, 'multiple': 1, 'turbo': false}
     unittestDeepEqual(testOutline(derbyRender(testPhone(view))), [ \
         'div.feet.red', \
-        '  button.foot @pointerdown "🦶"', \
-        '  button.foot @pointerdown "🦶"' \
+        '  button.foot @pointerdown "✋"', \
+        '  button.foot @pointerdown "✋"' \
     ])
     unittestDeepEqual(testUse(derbyRender(testPhone(view))), [ \
-        '🦶 => move {"foot":0}', \
-        '🦶 => move {"foot":1}' \
+        '✋ => move {"foot":0}', \
+        '✋ => move {"foot":1}' \
     ])
 
     # The player that's behind is on fire
-    view = {'phase': 'green', 'heat': 1, 'heats': 3, 'turbo': true}
+    view = {'phase': 'green', 'round': 1, 'rounds': 3, 'multiple': 1, 'turbo': true}
     unittestEqual(arrayGet(testOutline(derbyRender(testPhone(view))), 0), 'div.feet.green.turbo')
 endfunction
 unittestRunTest('testDerbyRender_phone')
@@ -286,16 +286,18 @@ unittestRunTest('testHotPotatoRender_phone')
 
 function testQuickDrawRender_main():
     # Wait for it...
-    view = {'phase': 'steady', 'round': 2, 'word': null, 'wanted': null, 'times': []}
+    view = {'phase': 'steady', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': null, 'wanted': null, 'times': []}
     unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
         'div.duel', \
+        '  div.round "Round 2 of 6"', \
         '  div.duel-word "🤠"' \
     ])
 
     # A fake
-    view = {'phase': 'fake', 'round': 2, 'word': 'DRAFT!', 'wanted': 1, 'times': []}
+    view = {'phase': 'fake', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': 'DRAFT!', 'wanted': 1, 'times': []}
     unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
         'div.duel', \
+        '  div.round "Round 2 of 6"', \
         '  div.duel-word "DRAFT!"', \
         '  div.poster', \
         '    "WANTED "', \
@@ -305,9 +307,10 @@ function testQuickDrawRender_main():
     ])
 
     # Draw!
-    view = {'phase': 'draw', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'times': []}
+    view = {'phase': 'draw', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': 'DRAW!', 'wanted': null, 'times': []}
     unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
         'div.duel.fire', \
+        '  div.round "Round 2 of 6"', \
         '  div.duel-word "DRAW!"' \
     ])
 endfunction
@@ -315,10 +318,11 @@ unittestRunTest('testQuickDrawRender_main')
 
 
 function testQuickDrawRender_reveal():
-    view = {'phase': 'reveal', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'times': [ \
+    view = {'phase': 'reveal', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': 'DRAW!', 'wanted': null, 'times': [ \
         {'seat': 2, 'ms': 251, 'gain': 5}, {'seat': 0, 'ms': null, 'gain': 0} \
     ]}
     unittestDeepEqual(testOutline(quickDrawRender(testMain(view))), [ \
+        'div.round "Round 2 of 6"', \
         'div.rows', \
         '  div.player style=--p: #ffc21a', \
         '    span.avatar style=--p: #ffc21a "🐱"', \
@@ -330,7 +334,7 @@ function testQuickDrawRender_reveal():
         '    span.player-name "Ann"', \
         '    span.note "💨 Missed!"' \
     ])
-    view = {'phase': 'reveal', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'tapped': true, 'ms': 251, 'gain': 5}
+    view = {'phase': 'reveal', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': 'DRAW!', 'wanted': null, 'tapped': true, 'ms': 251, 'gain': 5}
     unittestDeepEqual(testOutline(quickDrawRender(testPhone(view))), [ \
         'div.huge "251 ms"', \
         'div.gain.good "+5"' \
@@ -341,7 +345,7 @@ unittestRunTest('testQuickDrawRender_reveal')
 
 async function testQuickDrawRender_phone():
     # Too soon - there's no time to send
-    view = {'phase': 'steady', 'round': 2, 'word': null, 'wanted': null, 'tapped': false, 'ms': null, 'gain': 0}
+    view = {'phase': 'steady', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': null, 'wanted': null, 'tapped': false, 'ms': null, 'gain': 0}
     game = testPhone(view)
     unittestDeepEqual(testOutline(quickDrawRender(game)), [ \
         'button.duel @pointerdown', \
@@ -352,7 +356,7 @@ async function testQuickDrawRender_phone():
     unittestDeepEqual(objectGet(game, 'local'), {})
 
     # The player's time is from when this phone first rendered "DRAW!"
-    view = {'phase': 'draw', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'tapped': false, 'ms': null, 'gain': 0}
+    view = {'phase': 'draw', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': 'DRAW!', 'wanted': null, 'tapped': false, 'ms': null, 'gain': 0}
     game = testPhone(view)
     drawn = datetimeNew(2026, 1, 1)
     unittestMockOne('datetimeNow', testReturn(drawn))
@@ -373,7 +377,7 @@ async function testQuickDrawRender_phone():
     unittestDeepEqual(unittestMockEnd(), [['systemLog', ['move {"ms":312}']]])
 
     # The player tapped
-    view = {'phase': 'draw', 'round': 2, 'word': 'DRAW!', 'wanted': null, 'tapped': true, 'ms': 312, 'gain': 0}
+    view = {'phase': 'draw', 'round': 2, 'rounds': 6, 'multiple': 1, 'word': 'DRAW!', 'wanted': null, 'tapped': true, 'ms': 312, 'gain': 0}
     unittestDeepEqual(testOutline(quickDrawRender(testPhone(view))), [ \
         'div.duel.tapped', \
         '  div.duel-word "312 ms"' \
@@ -434,3 +438,20 @@ async function testSnakesRender_phone():
     ])
 endfunction
 unittestRunTest('testSnakesRender_phone')
+
+
+#
+# The end of the game
+#
+
+
+function testActionRender_done():
+    # The phones' controls are gone
+    game = testPhone({}, {'phase': 'over', 'waiting': []})
+    unittestEqual(derbyRender(game), null)
+    unittestEqual(echoRender(game), null)
+    unittestEqual(hotPotatoRender(game), null)
+    unittestEqual(quickDrawRender(game), null)
+    unittestEqual(snakesRender(game), null)
+endfunction
+unittestRunTest('testActionRender_done')

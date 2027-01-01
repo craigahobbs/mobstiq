@@ -55,14 +55,14 @@ class Twenty48(Game):
         'group': 'Puzzles',
         'minPlayers': 1,
         'maxPlayers': 6,
+        'underdogs': True,
         'description': 'Slide, merge, double. Play solo, or race the room.',
         'rules': [
-            'Slide all of your tiles with the arrows. Two tiles with the same number merge into one.',
+            'Swipe to slide all of your tiles. Two tiles with the same number merge into one.',
             'A merge scores the new tile\'s number. When nothing can move, you\'re done.',
             f'On your own, take your time. Together, the most points in {RACE_SECONDS // 60} minutes wins.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -117,9 +117,7 @@ class Twenty48(Game):
 
 
     def status(self, seat):
-        if seat is None:
-            return ''
-        return 'No more moves!' if self.is_stuck(seat) else 'Slide!'
+        return 'No more moves!' if seat is not None and self.is_stuck(seat) else 'Slide!'
 
 
     def prompt(self, seat):

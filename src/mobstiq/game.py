@@ -16,6 +16,12 @@ import re
 UNDERDOG_BONUS = 25
 UNDERDOG_MAX = 100
 
+# How much more the last round is worth, in words
+TIMES = {2: 'double', 3: 'triple'}
+
+# The colors of the first two players' pieces, in words - see "uiColors" in ui.bare
+COLORS = ('red', 'blue')
+
 # How long the players look at the solution of a puzzle, if someone doesn't say that they're done, in seconds
 LOOK_SECONDS = 30
 
@@ -40,10 +46,6 @@ class Game:
 
     #: What one point is called, and more than one
     POINTS = ('point', 'points')
-
-    # True if the players that haven't won in a while get an underdog bonus. It's for games that end with "finish_scores", but not
-    # for the games of skill.
-    UNDERDOGS = False
 
 
     def __init__(self, names, now, rand):
@@ -232,7 +234,7 @@ class Game:
 
     def set_underdogs(self, droughts):
         """Set the underdog bonuses, if the game has them, from the number of games in a row that each player hasn't won"""
-        if self.UNDERDOGS and len(self.names) > 1:
+        if self.INFO.get('underdogs') and len(self.names) > 1:
             self.bonuses = [min(UNDERDOG_MAX, UNDERDOG_BONUS * max(0, drought - 1)) for drought in droughts]
 
 
@@ -356,6 +358,16 @@ class RoundGame(Game):
             self.finish_scores()
         else:
             self.start_round()
+
+
+    def multiple(self, rounds, last):
+        """Get what the round's points are multiplied by - the last one is worth more, unless it's the only one"""
+        return last if self.round == rounds > 1 else 1
+
+
+    def view_round(self, rounds, last=1):
+        """Get the number of the round, and what its points are multiplied by, for the view - see "uiRound" in ui.bare"""
+        return {'round': self.round, 'rounds': rounds, 'multiple': self.multiple(rounds, last)}
 
 
     def start_phase(self, phase, seconds, asked=(), show=None):

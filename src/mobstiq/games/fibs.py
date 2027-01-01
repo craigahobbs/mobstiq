@@ -5,7 +5,7 @@
 Fib Factory
 """
 
-from ..game import InvalidMove, RoundGame, move_int, move_text, text_key
+from ..game import TIMES, InvalidMove, RoundGame, move_int, move_text, text_key
 
 
 ROUNDS = 5
@@ -72,15 +72,15 @@ class Fibs(RoundGame):
         'group': 'Party',
         'minPlayers': 3,
         'maxPlayers': 10,
+        'underdogs': True,
         'description': 'The truth is strange. Your fib should be stranger.',
         'rules': [
             'There\'s a strange but true fact on the big screen, and it\'s missing something. Make up a fib to fill it in.',
             f'Then find the truth among the fibs - for {TRUTH_POINTS} points.',
             f'You get {FOOL_POINTS} points for each player that falls for your fib.',
-            f'There are {ROUNDS} facts, and the last is worth {LAST_MULTIPLE} times as much.'
+            f'There are {ROUNDS} facts, and the last is worth {TIMES[LAST_MULTIPLE]}. The most points wins.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -141,7 +141,7 @@ class Fibs(RoundGame):
 
     def end_round(self):
         """Show who wrote what and score the votes"""
-        multiple = LAST_MULTIPLE if self.round == ROUNDS else 1
+        multiple = self.multiple(ROUNDS, LAST_MULTIPLE)
         for seat, option in self.answers.items():
             self.options[option]['voters'].append(seat)
             for author in self.options[option]['authors']:
@@ -155,6 +155,8 @@ class Fibs(RoundGame):
     def status(self, seat):
         if seat in self.waiting():
             return 'Write a fib!' if self.phase == 'write' else 'Find the truth!'
+        if self.phase == 'reveal':
+            return f'It was {self.facts[self.round - 1][1]}!'
         return super().status(seat)
 
 
@@ -172,9 +174,7 @@ class Fibs(RoundGame):
         is_reveal = self.phase == 'reveal'
         view = {
             'phase': self.phase,
-            'round': self.round,
-            'rounds': ROUNDS,
-            'multiple': LAST_MULTIPLE if self.round == ROUNDS else 1,
+            **self.view_round(ROUNDS, LAST_MULTIPLE),
             'fact': self.facts[self.round - 1][0],
             'options': [
                 {'text': option['text'], **({key: option[key] for key in ('authors', 'voters')} if is_reveal else {})}

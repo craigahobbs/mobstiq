@@ -28,7 +28,7 @@ PYLINT_ARGS := $(PYLINT_ARGS) --disable=missing-class-docstring --disable=missin
 
 
 help:
-	@echo "            [fun|picosong|run|test-app]"
+	@echo "            [fun|picosong|run|stage|test-app]"
 
 
 clean:
@@ -57,6 +57,12 @@ picosong:
 .PHONY: fun
 fun: $(DEFAULT_VENV_BUILD)
 	cd src && $(call DEFAULT_VENV_BIN_EX, ../)/$(VENV_PYTHON) -m tests.fun$(if $(ARGS), $(ARGS))
+
+
+# See a game's screens, part way through it (e.g., "make stage ARGS='-g chess -t 80'")
+.PHONY: stage
+stage: $(DEFAULT_VENV_BUILD)
+	cd src && $(call DEFAULT_VENV_BIN_EX, ../)/$(VENV_PYTHON) -m tests.stage$(if $(ARGS), $(ARGS))
 
 
 .PHONY: run

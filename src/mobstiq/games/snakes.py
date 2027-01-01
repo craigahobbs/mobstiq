@@ -37,17 +37,17 @@ class Snakes(Game):
         'group': 'Action',
         'minPlayers': 1,
         'maxPlayers': 8,
+        'underdogs': True,
         'description': 'Everyone\'s a snake. Eat apples, grow long, and cut each other off.',
         'rules': [
             'Watch the big screen and steer with your phone.',
             f'An apple is {APPLE_POINTS} point. If another snake crashes into you, that\'s {CRASH_POINTS}.',
             'When you crash, you turn into apples, and lose half of your points. You\'re back a moment later.',
-            f'You have {GAME_SECONDS // 60} minutes. The last {FRENZY_SECONDS} seconds are a feeding frenzy - '
+            f'The most points in {GAME_SECONDS // 60} minutes wins. The last {FRENZY_SECONDS} seconds are a feeding frenzy - '
             f'apples are {FRENZY_POINTS} points!'
         ]
     }
     POLL = 80
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -171,13 +171,19 @@ class Snakes(Game):
         self.turns[seat] = turn
 
 
+    def status(self, seat):
+        if seat is not None and not self.snakes[seat]:
+            return 'You crashed!'
+        return 'Feeding frenzy!' if self.is_frenzy else 'Eat the apples!'
+
+
     def prompt(self, seat):
         if seat is None:
             if self.is_frenzy:
-                return f'Feeding frenzy! Apples are {FRENZY_POINTS} points now.'
-            return 'Eat the apples. If you crash, you lose half of your points.'
+                return f'Apples are {FRENZY_POINTS} points now!'
+            return 'If you crash, you lose half of your points.'
         if not self.snakes[seat]:
-            return 'You crashed! You\'ll be back in a moment.'
+            return 'You\'ll be back in a moment.'
         return 'Watch the big screen. Tap an arrow to turn, or swipe.'
 
 

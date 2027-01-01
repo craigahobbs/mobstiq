@@ -7,7 +7,7 @@ Word Race
 
 from collections import Counter
 
-from ..game import InvalidMove, RoundGame, move_text
+from ..game import TIMES, InvalidMove, RoundGame, move_text
 
 
 ROUNDS = 3
@@ -67,15 +67,15 @@ class WordRace(RoundGame):
         'group': 'Puzzles',
         'minPlayers': 1,
         'maxPlayers': 8,
+        'underdogs': True,
         'description': 'Everyone hunts the same five-letter word. Find it first.',
         'rules': [
             f'Guess the five-letter word. You have {GUESSES} guesses.',
-            'Green letters are in the right place. Yellow letters are somewhere else in the word.',
+            'A green square is the right letter in the right place. A yellow circle is a letter that belongs somewhere else.',
             f'Fewer guesses score more, and there\'s a bonus for finding it first. Then everyone else has {FOUND_SECONDS} seconds!',
-            f'There are {ROUNDS} words, and the last is worth {LAST_MULTIPLE} times as much.'
+            f'There are {ROUNDS} words, and the last is worth {TIMES[LAST_MULTIPLE]}. The most points wins.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -114,7 +114,7 @@ class WordRace(RoundGame):
             points = WORD_POINTS + GUESS_POINTS * (GUESSES - len(self.guesses[seat]))
             if not any(self.answers.values()):
                 points += FIRST_POINTS
-            self.scores[seat] += points * (LAST_MULTIPLE if self.round == ROUNDS else 1)
+            self.scores[seat] += points * self.multiple(ROUNDS, LAST_MULTIPLE)
             if self.deadline > self.now + FOUND_SECONDS:
                 self.start_timer(FOUND_SECONDS)
             self.event('coin', f'{self.names[seat]} got it!')
@@ -143,14 +143,13 @@ class WordRace(RoundGame):
             return None
         if not self.guesses[seat]:
             return 'Type any five-letter word, and then tap ✓'
-        return 'Green is right. Yellow is in the word, but somewhere else.'
+        return 'A green square is right. A yellow circle is in the word, but somewhere else.'
 
 
     def view(self, seat):
         word = self.words[self.round - 1]
         view = {
-            'round': self.round,
-            'rounds': ROUNDS,
+            **self.view_round(ROUNDS, LAST_MULTIPLE),
             'guessing': self.phase == 'guess' and seat in self.waiting(),
             'word': word if self.phase == 'look' else None
         }

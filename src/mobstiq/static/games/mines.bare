@@ -35,14 +35,17 @@ function minesRender(game):
         arrayPush(cells, uiCell(class, elem, onClick, style))
     endfor
     board = uiBoard('mines' + if(isResting, ' resting', ''), objectGet(view, 'columns'), cells)
-    lives = if(objectGet(view, 'lives') != null, uiDiv('lives', stringRepeat('❤️', objectGet(view, 'lives'))))
+
+    # A player on their own has lives, and more players have more than one field
+    lives = objectGet(view, 'lives')
+    top = if(lives != null, uiDiv('lives', stringRepeat('❤️', lives)), uiRound('Field', view))
     if !objectHas(game, 'moveFn'):
-        return [lives, board]
+        return [top, board]
     elif isLooking:
         return [board, uiNext(game)]
     endif
     return [ \
-        lives, \
+        top, \
         board, \
         uiDiv('buttons', [ \
             uiButton('button' + if(isFlagging, ' off', ''), '⛏️ Dig', uiSetLocal(game, 'flagging', false)), \

@@ -6,6 +6,9 @@ include '../ui.bare'
 
 # Render Snakes - on a phone, it's a pad to steer with
 function snakesRender(game):
+    if uiIsDone(game):
+        return null
+    endif
     view = objectGet(game, 'view')
     if objectHas(view, 'alive'):
         isAlive = objectGet(view, 'alive')

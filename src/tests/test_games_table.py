@@ -418,6 +418,7 @@ class TestLiarsDice(GameTestCase):
         game.play(0, {'count': 3, 'face': 2})
         game.play(1, {'liar': True})
         self.assertDictEqual(game.view(None)['call'], {'caller': 1, 'found': 3, 'loser': 1})
+        self.assertEqual(game.status(0), 'Who was right?')
         self.assertListEqual(game.view(None)['dice'], [[1, 2], [2, 4], [5, 6]])
         self.assertListEqual(game.waiting(), [])
         self.assertEqual(game.events[-1]['say'], "It's true! P1 loses a die.")
@@ -552,7 +553,7 @@ class TestYacht(GameTestCase):
         self.assertEqual(game.status(0), 'Waiting for the others…')
         self.assert_invalid(game, 0, {'roll': True})
         self.assertDictEqual(game.view(None), {
-            'round': 1, 'dice': [[], []], 'held': [[], []], 'last': [{'category': 'fullHouse', 'score': 25}, None]
+            'dice': [[], []], 'held': [[], []], 'last': [{'category': 'fullHouse', 'score': 25}, None]
         })
         game.dice[1] = [4, 4, 4, 4, 4]
         game.play(1, {'score': 'yacht'})
@@ -612,6 +613,7 @@ class TestMemory(GameTestCase):
         game.play(0, {'card': 2})
         game.play(0, {'card': 4})
         self.assertListEqual(game.view(None)['cards'][:5], [0, 0, 1, None, 2])
+        self.assertEqual(game.status(0), 'Not a match')
         self.assertListEqual(game.waiting(), [])
         game.advance(SHOW_SECONDS)
         self.assertListEqual(game.view(None)['cards'][:5], [0, 0, None, None, None])
@@ -659,9 +661,9 @@ class TestMines(GameTestCase):
 
     def test_flag(self):
         game = self.create_field(2)
-        self.assertEqual(game.status(0), 'Field 1 of 2 - 17 mines left')
+        self.assertEqual(game.status(0), '17 mines left')
         game.play(0, {'flag': 3})
-        self.assertEqual(game.status(1), 'Field 1 of 2 - 16 mines left')
+        self.assertEqual(game.status(1), '16 mines left')
         self.assertEqual(game.view(1)['cells'][3], 'flag')
         self.assert_invalid(game, 1, {'dig': 3})
         game.play(1, {'flag': 3})
@@ -686,7 +688,7 @@ class TestMines(GameTestCase):
         self.assertFalse(game.view(1)['resting'])
         self.assert_invalid(game, 0, {'dig': 1})
         game.advance(STUN_SECONDS)
-        self.assertEqual(game.status(0), 'Field 1 of 2 - 16 mines left')
+        self.assertEqual(game.status(0), '16 mines left')
         game.play(0, {'dig': 1})
 
 
@@ -941,7 +943,7 @@ class TestTwenty48(GameTestCase):
         self.assertIsNone(game.alarm)
         self.assertEqual(sum(tile > 0 for tile in game.view(0)['board']), 2)
         self.assertEqual(game.status(0), 'Slide!')
-        self.assertEqual(game.status(None), '')
+        self.assertEqual(game.status(None), 'Slide!')
         game.boards[0] = [64, 64] + [0] * 14
         self.assert_invalid(game, 0, {'slide': 0})
         self.assert_invalid(game, 0, {'slide': 4})
@@ -1001,7 +1003,7 @@ class TestWordRace(GameTestCase):
             self.assert_invalid(game, 0, {'word': word})
         game.play(0, {'word': 'paper'})
         self.assertDictEqual(game.view(0), {
-            'round': 1, 'rounds': ROUNDS, 'guessing': True, 'word': None, 'guesses': [{'word': 'PAPER', 'marks': 'yygyx'}]
+            'round': 1, 'rounds': ROUNDS, 'multiple': 1, 'guessing': True, 'word': None, 'guesses': [{'word': 'PAPER', 'marks': 'yygyx'}]
         })
         self.assertListEqual(game.view(None)['marks'], [['yygyx'], [], []])
 

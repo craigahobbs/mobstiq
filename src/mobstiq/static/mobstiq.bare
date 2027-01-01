@@ -509,6 +509,9 @@ function mobstiqRules(info):
     for rule in objectGet(info, 'rules'):
         arrayPush(rules, {'html': 'li', 'elem': {'text': rule}})
     endfor
+    if objectGet(info, 'underdogs'):
+        arrayPush(rules, {'html': 'li', 'elem': {'text': "🐶 Haven't won in a while? You get bonus points."}})
+    endif
     return {'html': 'ul', 'attr': {'class': 'rules'}, 'elem': rules}
 endfunction
 

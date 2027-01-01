@@ -61,7 +61,7 @@ class Mystery(TurnGame):
         'maxPlayers': 6,
         'computer': True,
         'fill': True,
-        'description': 'Who did it, with what, and where? Ask the right questions, and be the first to solve the murder.',
+        'description': 'Who did it, with what, and where? Be the first to solve the murder.',
         'rules': [
             'There\'s a card for each suspect, weapon, and room. Three are a secret - the killer, their weapon, and the scene of the '
             'crime. The rest are clues that the detectives have.',

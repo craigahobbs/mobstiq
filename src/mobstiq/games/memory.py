@@ -26,6 +26,7 @@ class Memory(TurnGame):
         'group': 'Puzzles',
         'minPlayers': 1,
         'maxPlayers': 6,
+        'underdogs': True,
         'description': 'Where was that penguin? Find the pairs before anyone else.',
         'rules': [
             'Flip two cards. If they match, you keep them - and go again.',
@@ -34,7 +35,6 @@ class Memory(TurnGame):
         ]
     }
     POINTS = ('pair', 'pairs')
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -89,9 +89,13 @@ class Memory(TurnGame):
         super().left(seat)
 
 
+    def status(self, seat):
+        return 'Not a match' if self.turn is None else super().status(seat)
+
+
     def prompt(self, seat):
         if self.turn is None:
-            return 'Not a match. Remember them!'
+            return 'Remember them!'
         if seat is None:
             return 'Find the most pairs. If you find one, go again.' if len(self.names) > 1 else 'Find all of the pairs'
         if seat != self.turn:

@@ -54,14 +54,14 @@ class Doodle(RoundGame):
         'group': 'Party',
         'minPlayers': 3,
         'maxPlayers': 10,
+        'underdogs': True,
         'description': 'Draw it with your finger. Hope that someone knows what it is.',
         'rules': [
             'One player gets a secret word and draws it on their phone. It shows up on the big screen.',
-            f'Everyone else types guesses. Once someone gets it, there are only {FOUND_SECONDS} seconds left.',
-            'The artist scores for each right guess. No letters or numbers! Everyone draws once.'
+            f'Everyone else types guesses - the faster, the more points. Once someone gets it, there are {FOUND_SECONDS} seconds left.',
+            'The artist scores for each right guess. No letters or numbers! Everyone draws once, and the most points wins.'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -81,6 +81,7 @@ class Doodle(RoundGame):
 
     def start_round(self):
         """Start the next player's drawing"""
+        self.round += 1
         self.drawer = self.order.pop(0)
         self.strokes = []
         self.guesses = []
@@ -185,7 +186,7 @@ class Doodle(RoundGame):
 
 
     def view(self, seat):
-        view = {'phase': self.phase, 'drawer': self.drawer}
+        view = {'phase': self.phase, 'drawer': self.drawer, **self.view_round(self.round + len(self.order))}
         if seat is None or seat == self.drawer:
             view['strokes'] = self.strokes
         if seat is None:

@@ -14,7 +14,7 @@ function wordRaceRender(game):
     view = objectGet(game, 'view')
     word = objectGet(view, 'word')
     answer = if(word != null, uiDiv('word pop', word))
-    round = uiRound('Word', objectGet(view, 'round'), objectGet(view, 'rounds'), if(objectGet(view, 'round') == objectGet(view, 'rounds'), 2, 1))
+    round = uiRound('Word', view)
 
     # The main screen doesn't show what anyone guessed
     if objectHas(view, 'marks'):

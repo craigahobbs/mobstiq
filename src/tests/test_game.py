@@ -13,8 +13,7 @@ class PlainGame(Game):
 
 
 class UnderdogGame(Game):
-    INFO = {'minPlayers': 2}
-    UNDERDOGS = True
+    INFO = {'minPlayers': 2, 'underdogs': True}
 
 
 class TimerGame(Game):

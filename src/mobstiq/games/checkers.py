@@ -5,7 +5,7 @@
 Checkers
 """
 
-from ..game import InvalidMove, TurnGame, move_int
+from ..game import COLORS, InvalidMove, TurnGame, move_int
 
 
 # The number of moves with no capture, and no man moved, that ends the game in a draw
@@ -121,12 +121,12 @@ class Checkers(TurnGame):
         if seat is None:
             return 'Take all of their pieces, or leave them with nowhere to go'
         if seat != self.turn:
-            return None
+            return f'You\'re {COLORS[seat]}'
         if self.jumper is not None:
             return 'Keep jumping!'
         if any(abs(source // 8 - target // 8) == 2 for source, targets in self.moves.items() for target in targets):
             return 'You can jump, so you have to'
-        return 'Tap a piece, and then where it goes'
+        return f'You\'re {COLORS[seat]}. Tap a piece, and then where it goes.'
 
 
     def view(self, seat):

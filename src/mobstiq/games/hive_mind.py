@@ -5,7 +5,7 @@
 Hive Mind
 """
 
-from ..game import RoundGame, move_int
+from ..game import TIMES, RoundGame, move_int
 
 
 ROUNDS = 8
@@ -66,14 +66,15 @@ class HiveMind(RoundGame):
         'group': 'Party',
         'minPlayers': 3,
         'maxPlayers': 20,
+        'underdogs': True,
         'description': 'Don\'t say what you think. Say what everyone thinks.',
         'rules': [
             'There are no right answers. Pick the one that you think most people will pick.',
             f'You get {MATCH_POINTS} points for each other player that picks it too.',
-            f'There are {ROUNDS} questions, and the last is worth {LAST_MULTIPLE} times as much. No talking until everyone\'s answered!'
+            f'There are {ROUNDS} questions, and the last is worth {TIMES[LAST_MULTIPLE]}. The most points wins. '
+            'No talking until everyone\'s answered!'
         ]
     }
-    UNDERDOGS = True
 
 
     def __init__(self, names, now, rand):
@@ -112,7 +113,13 @@ class HiveMind(RoundGame):
         if seat not in self.picks:
             return 0
         matches = list(self.picks.values()).count(self.picks[seat]) - 1
-        return MATCH_POINTS * matches * (LAST_MULTIPLE if self.round == ROUNDS else 1)
+        return MATCH_POINTS * matches * self.multiple(ROUNDS, LAST_MULTIPLE)
+
+
+    def status(self, seat):
+        if self.phase == 'reveal':
+            return 'Who picked what?' if seat is None else 'A match!' if self.gain(seat) else 'No match'
+        return super().status(seat)
 
 
     def prompt(self, seat):
@@ -125,9 +132,7 @@ class HiveMind(RoundGame):
         question, *choices = self.questions[self.round - 1]
         is_reveal = self.phase == 'reveal'
         view = {
-            'round': self.round,
-            'rounds': ROUNDS,
-            'multiple': LAST_MULTIPLE if self.round == ROUNDS else 1,
+            **self.view_round(ROUNDS, LAST_MULTIPLE),
             'question': question,
             'choices': choices,
             'reveal': is_reveal

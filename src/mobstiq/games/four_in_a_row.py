@@ -5,7 +5,7 @@
 Four in a Row
 """
 
-from ..game import InvalidMove, TurnGame, move_int
+from ..game import COLORS, InvalidMove, TurnGame, move_int
 
 
 COLUMNS = 7
@@ -75,7 +75,7 @@ class FourInARow(TurnGame):
     def prompt(self, seat):
         if seat is None:
             return 'Four in a row wins - across, down, or diagonally'
-        return 'Tap a column to drop your disc. Get four in a row!' if seat == self.turn else None
+        return f'You\'re {COLORS[seat]}.{" Tap a column to drop a disc. Get four in a row!" if seat == self.turn else ""}'
 
 
     def view(self, seat):
