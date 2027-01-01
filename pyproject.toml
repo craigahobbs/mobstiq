@@ -39,7 +39,7 @@ mobstiq = "mobstiq.main:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-packages = ["mobstiq", "mobstiq.computers", "mobstiq.games", "mobstiq.static", "mobstiq.static.games"]
+packages = ["mobstiq", "mobstiq.computers", "mobstiq.games", "mobstiq.static", "mobstiq.static.games", "mobstiq.static.songs"]
 
 [tool.setuptools.package-data]
 mobstiq = [
@@ -48,5 +48,7 @@ mobstiq = [
     "static/*.html",
     "static/*.js",
     "static/*.smd",
-    "static/games/*.bare"
+    "static/*.tgz",
+    "static/games/*.bare",
+    "static/songs/*.md"
 ]

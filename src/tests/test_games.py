@@ -19,9 +19,10 @@ from .util import create_game, game_state
 
 # The names and values of the junk moves - the names are those of the games' moves
 JUNK_NAMES = (
-    'bid', 'bingo', 'card', 'cell', 'choice', 'clear', 'color', 'column', 'count', 'dig', 'draw', 'edge', 'face', 'fib', 'flag', 'foot',
-    'from', 'guess', 'hold', 'home', 'liar', 'ms', 'option', 'pad', 'pass', 'pit', 'points', 'potion', 'promote', 'ready', 'roll', 'score',
-    'slide', 'step', 'suit', 'throw', 'to', 'turn', 'undo', 'vote', 'word'
+    'accuse', 'all', 'ask', 'bid', 'bingo', 'card', 'cell', 'choice', 'clear', 'color', 'column', 'count', 'dial', 'dig', 'done', 'draw',
+    'edge', 'face', 'fib', 'flag', 'foot', 'from', 'gear', 'guess', 'hint', 'hold', 'home', 'hook', 'lever', 'liar', 'mirror', 'ms', 'next',
+    'note', 'option', 'pad', 'part', 'pass', 'peg', 'pipe', 'pit', 'place', 'points', 'potion', 'promote', 'ready', 'roll', 'score',
+    'scrap', 'seat', 'show', 'size', 'slide', 'step', 'suit', 'throw', 'to', 'turn', 'undo', 'vote', 'weight', 'word'
 )
 JUNK_VALUES = (
     None, True, False, -1, 0, 1, 2, 3, 5, 40, 63, 1000, 1.5, '', ' ', 'a', '8S', 'S', 'ones', 'zzzzz', [], [1, 2], ['a', 1], {}, {'a': 1},
@@ -37,8 +38,22 @@ class TestGames(unittest.TestCase):
                 validate_type(MOBSTIQ_TYPES, 'GameInfo', game_class.INFO)
                 self.assertTrue(importlib.resources.files('mobstiq.static').joinpath(f'games/{game_class.INFO["name"]}.bare').is_file())
                 self.assertEqual(game_class.INFO.get('computer', False), game_class.INFO['name'] in COMPUTERS)
-                if game_class.INFO.get('saves'):
-                    self.assertEqual(game_class.INFO['maxPlayers'], 1)
+
+
+    def test_teach(self):
+        # Someone that's never played a game can tell what it's about, and what to do. What the screens say is short.
+        for game_class in GAMES:
+            with self.subTest(game=game_class.INFO['name']):
+                rules = game_class.INFO['rules']
+                self.assertTrue(2 <= len(rules) <= 7)
+                self.assertLessEqual(sum(map(len, rules)), 700)
+                count = game_class.INFO['minPlayers']
+                game = create_game(game_class, count)
+                states = [game.state(seat) for seat in (None, *range(count))]
+                if count > 1:
+                    self.assertIn('prompt', states[0])
+                self.assertTrue(any('prompt' in state or state['status'] for state in states[1:]))
+                self.assertLessEqual(max(len(state.get('prompt', '')) for state in states), 110)
 
 
     def test_party(self):
@@ -78,6 +93,10 @@ class TestGames(unittest.TestCase):
                 json.dumps(game.state(seat))
         self.assertIsNone(game.alarm)
         self.assertTrue(set(game.winners) <= set(range(count)))
+
+        # The end says why they won
+        self.assertTrue(game.summary)
+        self.assertNotIn('prompt', game.state(None))
 
 
     def test_everyone_leaves(self):

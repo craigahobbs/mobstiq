@@ -153,6 +153,14 @@ class HotPotato(Game):
         return 'Look innocent…' if seat is not None else ''
 
 
+    def prompt(self, seat):
+        if seat in self.puzzles:
+            return 'Tap who to throw it to' if self.puzzles[seat]['found'] else 'Quick! Find the picture that matches, to throw it.'
+        if seat is None:
+            return f'Is it yours? Throw it from your phone, before it blows! That\'s {BOOM_POINTS} points.'
+        return 'If you get a potato, get rid of it before it blows!'
+
+
     def view(self, seat):
         view = {'potatoes': [{'holder': potato['holder'], 'boom': potato['boom']} for potato in self.potatoes]}
         if seat is None:

@@ -1,0 +1,261 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+mysteryKinds = ['Who?', 'With what?', 'Where?']
+
+
+# Render Murder at the Manor. The main screen has the cards, and what's being asked. The phone is the detective's notebook.
+function mysteryRender(game):
+    view = objectGet(game, 'view')
+    log = objectGet(view, 'log')
+    question = if(log, arrayGet(log, arrayLength(log) - 1))
+    secret = objectGet(view, 'secret')
+    if !objectHas(game, 'seat'):
+        return uiDiv('mystery-main', [ \
+            uiDiv('mystery-cards', mysteryCards(view, if(secret != null, secret, if(question != null, objectGet(question, 'cards'), [])))), \
+            uiDiv('mystery-side', [ \
+                uiDiv('heading', '⚰️ ' + objectGet(view, 'victim') + ' is dead!'), \
+                mysteryMisses(game), \
+                if(question != null, mysteryQuestion(game, question, true), 'Who did it, with what, and where?') \
+            ]) \
+        ])
+    endif
+
+    # What the detective is doing is above their notebook
+    return [ \
+        uiDiv('mystery-top', mysteryControls(game, question)), \
+        uiDiv('mystery-book', mysteryBook(game)), \
+        mysteryLog(game) \
+    ]
+endfunction
+
+
+# Get a card's emoji and name
+function mysteryName(view, card):
+    return arrayJoin(arrayGet(objectGet(view, 'cards'), card), ' ')
+endfunction
+
+
+# Get the kind of a card
+function mysteryKind(view, card):
+    starts = objectGet(view, 'starts')
+    return if(card < arrayGet(starts, 1), 0, if(card < arrayGet(starts, 2), 1, 2))
+endfunction
+
+
+# All of the cards, in a row for each kind. The bright ones are what's asked about - or who did it, once the game is over.
+function mysteryCards(view, bright):
+    rows = [[], [], []]
+    for card, ixCard in objectGet(view, 'cards'):
+        class = 'mystery-card' + \
+            if(arrayIndexOf(bright, ixCard) != -1, ' bright', '') + \
+            if(arrayIndexOf(objectGet(view, 'public'), ixCard) != -1, ' public', '')
+        elems = [uiDiv('mystery-emoji', arrayGet(card, 0)), uiDiv('mystery-name', arrayGet(card, 1))]
+        arrayPush(arrayGet(rows, mysteryKind(view, ixCard)), uiDiv(class, elems))
+    endfor
+    elems = []
+    for row in rows:
+        arrayPush(elems, uiDiv('mystery-row', row))
+    endfor
+    return elems
+endfunction
+
+
+# The detectives that miss turns
+function mysteryMisses(game):
+    elems = []
+    for misses, seat in objectGet(objectGet(game, 'view'), 'misses'):
+        if misses:
+            arrayPush(elems, uiDiv('note', uiName(game, seat) + ' misses ' + misses + ' turn' + if(misses == 1, '', 's')))
+        endif
+    endfor
+    return elems
+endfunction
+
+
+# A question, and its answer - or an accusation
+function mysteryQuestion(game, question, isBig):
+    view = objectGet(game, 'view')
+    cards = []
+    for card in objectGet(question, 'cards'):
+        arrayPush(cards, uiSpan('mystery-asked', if(isBig, mysteryName(view, card), arrayGet(arrayGet(objectGet(view, 'cards'), card), 0))))
+    endfor
+    answers = []
+    if objectHas(question, 'wrong'):
+        arrayPush(answers, uiSpan('mystery-answer', '❌ Wrong!'))
+    else:
+        for seat in objectGet(question, 'cannot'):
+            arrayPush(answers, uiSpan('mystery-answer', [uiAvatar(game, seat), '✗']))
+        endfor
+        shower = objectGet(question, 'shower')
+        shown = objectGet(question, 'card')
+        if shower != null:
+            isWaiting = objectGet(view, 'phase') == 'show' && isBig
+            what = if(shown != null, arrayGet(arrayGet(objectGet(view, 'cards'), shown), 0), if(isWaiting, '🤔', '🤫'))
+            arrayPush(answers, uiSpan('mystery-answer', [uiAvatar(game, shower), what]))
+        endif
+    endif
+    return uiDiv('mystery-question' + if(isBig, ' big', ''), [ \
+        uiAvatar(game, objectGet(question, 'asker')), \
+        uiSpan('mystery-what', cards), \
+        uiSpan('mystery-answers', answers) \
+    ])
+endfunction
+
+
+# The last questions, from the newest
+function mysteryLog(game):
+    elems = []
+    for question in arrayReverse(arrayCopy(objectGet(objectGet(game, 'view'), 'log'))):
+        arrayPush(elems, mysteryQuestion(game, question, false))
+    endfor
+    return if(elems, uiDiv('mystery-log', [uiDiv('heading', 'What was asked'), elems]))
+endfunction
+
+
+#
+# The phone
+#
+
+
+# Get the cards that the detective has picked - null for each kind that they haven't
+function mysteryPicks(game):
+    return [uiLocal(game, 'pick0'), uiLocal(game, 'pick1'), uiLocal(game, 'pick2')]
+endfunction
+
+
+# What the detective can do, or what's going on
+function mysteryControls(game, question):
+    view = objectGet(game, 'view')
+    phase = objectGet(view, 'phase')
+    if !uiIsWaiting(game):
+        return if(question != null, mysteryQuestion(game, question, true), uiDiv('heading', '⚰️ ' + objectGet(view, 'victim') + ' is dead!'))
+    endif
+
+    # Someone asked them
+    if phase == 'show':
+        shows = []
+        for card in objectGet(view, 'shows'):
+            arrayPush(shows, uiButton('button' + uiAdvice(game, 'show', card), mysteryName(view, card), uiMove(game, {'show': card})))
+        endfor
+        return [uiDiv('heading', uiName(game, objectGet(question, 'asker')) + ' asked. Which do you show them?'), uiDiv('buttons', shows)]
+    endif
+
+    # Get what they've picked, and whether it's what a hint says to
+    picks = mysteryPicks(game)
+    isPicked = arrayIndexOf(picks, null) == -1
+    isAdvice = isPicked && arrayJoin(picks, ' ') == arrayJoin(mysteryAdvice(game), ' ')
+    if uiLocal(game, 'accusing') && isPicked:
+        return [ \
+            uiDiv('heading', 'Are you sure? If you\'re wrong, you miss some turns.'), \
+            mysteryPicked(view, picks), \
+            uiDiv('buttons', [ \
+                uiButton('button danger' + if(isAdvice, ' advice', ''), 'I accuse!', uiMove(game, {'accuse': picks})), \
+                uiButton('button', 'Not yet', uiSetLocal(game, 'accusing', false)) \
+            ]) \
+        ]
+    endif
+    accuse = uiButton( \
+        'button' + if(isAdvice && objectHas(objectGet(game, 'hint'), 'accuse'), ' advice', ''), \
+        '☝️ Accuse…', \
+        if(isPicked, uiSetLocal(game, 'accusing', true)) \
+    )
+    if phase == 'ask':
+        return [ \
+            if(isPicked, mysteryPicked(view, picks), uiDiv('heading', 'Pick a suspect, a weapon, and a room to ask about.')), \
+            uiDiv('buttons', [ \
+                uiButton( \
+                    'button' + if(isAdvice && objectHas(objectGet(game, 'hint'), 'ask'), ' advice', ''), \
+                    '🔎 Ask!', \
+                    if(isPicked, uiMove(game, {'ask': picks})) \
+                ), \
+                accuse \
+            ]) \
+        ]
+    endif
+
+    # They've seen the answer
+    shower = objectGet(question, 'shower')
+    if shower == null:
+        answer = 'No one has any of them!'
+    else:
+        answer = uiName(game, shower) + ' has ' + mysteryName(view, objectGet(question, 'card'))
+    endif
+    return [ \
+        uiDiv('heading', answer), \
+        uiDiv('buttons', [uiButton('button' + uiAdvice(game, 'done', true), 'OK', uiMove(game, {'done': true})), accuse]) \
+    ]
+endfunction
+
+
+# Get the cards that a hint says to pick
+function mysteryAdvice(game):
+    hint = objectGet(game, 'hint', {})
+    return objectGet(hint, 'ask', objectGet(hint, 'accuse', []))
+endfunction
+
+
+# The cards that the detective has picked
+function mysteryPicked(view, picks):
+    elems = []
+    for card in picks:
+        arrayPush(elems, uiSpan('mystery-asked', mysteryName(view, card)))
+    endfor
+    return uiDiv('mystery-what', elems)
+endfunction
+
+
+mysteryMarks = ['', '✗', '✓']
+
+
+# The notebook - a row for each card, with a mark for each detective. The detective taps a card to pick it, and a mark to guess.
+function mysteryBook(game):
+    view = objectGet(game, 'view')
+    hand = objectGet(view, 'hand')
+    public = objectGet(view, 'public')
+    starts = objectGet(view, 'starts')
+    picks = mysteryPicks(game)
+    advice = mysteryAdvice(game)
+    isPlaying = objectHas(game, 'moveFn')
+    notes = objectGet(view, 'notes')
+    secret = objectGet(view, 'secret', [])
+    columns = arrayLength(objectGet(game, 'players'))
+    rows = []
+    for known, card in objectGet(view, 'known'):
+        kind = mysteryKind(view, card)
+
+        # A heading for each kind
+        if arrayIndexOf(starts, card) != -1:
+            heads = [uiSpan('book-kind', arrayGet(mysteryKinds, kind))]
+            seat = 0
+            while seat < columns:
+                arrayPush(heads, uiSpan('book-mark', uiAvatar(game, seat)))
+                seat = seat + 1
+            endwhile
+            arrayPush(rows, uiDiv('book-row head', heads))
+        endif
+
+        # Cards that someone has are crossed out
+        isFound = arrayIndexOf(public, card) != -1 || arrayIndexOf(known, 2) != -1
+        isPicked = arrayGet(picks, kind) == card
+        class = 'book-card' + if(isFound, ' found', '') + if(arrayIndexOf(hand, card) != -1, ' mine', '') + \
+            if(isPicked, ' picked', '') + if(arrayIndexOf(advice, card) != -1, ' advice', '') + \
+            if(arrayIndexOf(secret, card) != -1, ' solved', '')
+        onPick = if(isPlaying, uiSetLocal(game, 'pick' + kind, if(isPicked, null, card)))
+        cells = [if(onPick, uiButton(class, mysteryName(view, card), onPick), uiDiv(class, mysteryName(view, card)))]
+        for mark, seat in known:
+            if mark:
+                arrayPush(cells, uiSpan('book-mark known' + mark, arrayGet(mysteryMarks, mark)))
+            else:
+                note = arrayGet(arrayGet(notes, card), seat)
+                onNote = if(isPlaying, uiMove(game, {'note': card, 'seat': seat}))
+                arrayPush(cells, uiButton('book-mark guess', if(note, arrayGet(mysteryMarks, note) + '?', ''), onNote))
+            endif
+        endfor
+        arrayPush(rows, uiDiv('book-row', cells))
+    endfor
+    return uiDiv('book', rows, '--columns: ' + columns)
+endfunction

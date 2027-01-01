@@ -28,6 +28,7 @@ class Echo(RoundGame):
         'group': 'Action',
         'minPlayers': 1,
         'maxPlayers': 12,
+        'quiet': True,
         'description': 'Watch the lights, then play them back. It only gets longer.',
         'rules': [
             'Watch the pattern on the big screen, then repeat it on your phone.',
@@ -93,7 +94,9 @@ class Echo(RoundGame):
         if len(self.names) == 1 and not alive:
             self.finish(self.alive, f'You remembered {len(self.pattern) - 1}!')
         elif len(alive) == 1 < len(self.names) or len(self.pattern) == MAX_LENGTH:
-            self.finish(alive)
+            # If the longest pattern is too much for everyone that's left, they all win
+            alive = alive or self.alive
+            self.finish(alive, 'Everyone else is out' if len(alive) == 1 else f'No pattern is longer than {MAX_LENGTH}!')
         else:
             # If everyone's out, no one is
             self.alive = alive or self.alive
@@ -118,7 +121,7 @@ class Echo(RoundGame):
         if seat in self.alive:
             self.alive.remove(seat)
             if len(self.alive) == 1:
-                self.finish(self.alive)
+                self.finish(self.alive, 'Everyone else is out')
                 return
         super().left(seat)
 
@@ -131,6 +134,16 @@ class Echo(RoundGame):
         if seat in self.answers:
             return 'You got it!' if self.answers[seat] else 'Oops!'
         return 'Your turn!' if self.phase == 'repeat' else 'Get ready…'
+
+
+    def prompt(self, seat):
+        if seat is not None and seat not in self.alive:
+            return None
+        if self.phase == 'watch':
+            return 'Remember the pattern...' if seat is None else 'Watch the big screen, and remember the pattern'
+        if self.phase == 'repeat' and (seat is None or seat in self.waiting()):
+            return 'Now tap the same pattern on your phone' if seat is None else 'Tap the same pattern'
+        return None
 
 
     def view(self, seat):

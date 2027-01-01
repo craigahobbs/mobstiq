@@ -87,7 +87,7 @@ function liarsDiceBid(game):
         ]), \
         uiDiv('dice', faces), \
         uiDiv('buttons', [ \
-            uiButton('button', 'Bid ' + count, if(isHigher && count <= total, uiMove(game, {'count': count, 'face': face}))), \
+            uiButton('button', ['Bid ' + count + ' ×', uiDie(face)], if(isHigher && count <= total, uiMove(game, {'count': count, 'face': face}))), \
             uiButton('button danger', 'Liar!', if(bid != null, uiMove(game, {'liar': true}))) \
         ]) \
     ])

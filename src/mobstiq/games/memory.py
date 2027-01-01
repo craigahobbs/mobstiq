@@ -33,6 +33,7 @@ class Memory(TurnGame):
             'The most pairs wins. On your own, try to finish in the fewest turns.'
         ]
     }
+    POINTS = ('pair', 'pairs')
     UNDERDOGS = True
 
 
@@ -86,6 +87,16 @@ class Memory(TurnGame):
         if seat == self.turn:
             self.flipped = []
         super().left(seat)
+
+
+    def prompt(self, seat):
+        if self.turn is None:
+            return 'Not a match. Remember them!'
+        if seat is None:
+            return 'Find the most pairs. If you find one, go again.' if len(self.names) > 1 else 'Find all of the pairs'
+        if seat != self.turn:
+            return 'Remember where they are!'
+        return 'Now find its match' if self.flipped else 'Flip a card'
 
 
     def view(self, seat):

@@ -1,0 +1,387 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/mystery.bare'
+include 'testHelpers.bare'
+
+
+#
+# Murder at the Manor
+#
+
+
+# Create a view of the main screen's, with only two cards of each kind
+function testMysteryView(members):
+    view = { \
+        'cards': [['🤡', 'Giggles'], ['💂', 'Snooze'], ['🐟', 'Trout'], ['🦆', 'Duck'], ['🍰', 'Pantry'], ['📚', 'Library']], \
+        'log': [], \
+        'misses': [0, 0, 0], \
+        'phase': 'ask', \
+        'public': [5], \
+        'starts': [0, 2, 4], \
+        'turn': 0, \
+        'victim': 'Colonel Kernel' \
+    }
+    return if(members != null, objectAssign(view, members), view)
+endfunction
+
+
+# Create the view of the first player's phone
+function testMysteryPhoneView(members):
+    view = testMysteryView({ \
+        'hand': [0], \
+        'known': [[2, 1, 1], [1, 0, 0], [1, 0, 2], [1, 0, 0], [1, 1, 0], [1, 1, 1]], \
+        'notes': [[0, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 2], [0, 0, 0], [0, 0, 0]] \
+    })
+    return if(members != null, objectAssign(view, members), view)
+endfunction
+
+
+# Get what's above the notebook, and its controls
+async function testMysteryTop(view, members):
+    top = testFind(mysteryRender(testPhone(testMysteryPhoneView(view), members)), 'mystery-top')
+    return [testText(top), testUse(top)]
+endfunction
+
+
+testMysteryAsked = {'asker': 0, 'cards': [1, 3, 4], 'cannot': [1], 'shower': 2, 'card': null}
+testMysteryWrong = {'asker': 1, 'cards': [0, 2, 4], 'wrong': true}
+testMysteryNone = {'asker': 2, 'cards': [1, 2, 4], 'cannot': [0, 1], 'shower': null, 'card': null}
+
+
+function testMysteryRender_main():
+    # Nothing has been asked yet
+    unittestDeepEqual(testOutline(mysteryRender(testMain(testMysteryView()))), [ \
+        'div.mystery-main', \
+        '  div.mystery-cards', \
+        '    div.mystery-row', \
+        '      div.mystery-card', \
+        '        div.mystery-emoji "🤡"', \
+        '        div.mystery-name "Giggles"', \
+        '      div.mystery-card', \
+        '        div.mystery-emoji "💂"', \
+        '        div.mystery-name "Snooze"', \
+        '    div.mystery-row', \
+        '      div.mystery-card', \
+        '        div.mystery-emoji "🐟"', \
+        '        div.mystery-name "Trout"', \
+        '      div.mystery-card', \
+        '        div.mystery-emoji "🦆"', \
+        '        div.mystery-name "Duck"', \
+        '    div.mystery-row', \
+        '      div.mystery-card', \
+        '        div.mystery-emoji "🍰"', \
+        '        div.mystery-name "Pantry"', \
+        '      div.mystery-card.public', \
+        '        div.mystery-emoji "📚"', \
+        '        div.mystery-name "Library"', \
+        '  div.mystery-side', \
+        '    div.heading "⚰️ Colonel Kernel is dead!"', \
+        '    "Who did it, with what, and where?"' \
+    ])
+
+    # A question, and some detectives that were wrong
+    view = testMysteryView({'log': [testMysteryWrong, testMysteryAsked], 'misses': [0, 2, 1], 'phase': 'show'})
+    model = mysteryRender(testMain(view))
+    unittestDeepEqual(testOutline(testFind(model, 'mystery-side')), [ \
+        'div.mystery-side', \
+        '  div.heading "⚰️ Colonel Kernel is dead!"', \
+        '  div.note "Bob misses 2 turns"', \
+        '  div.note "Cat misses 1 turn"', \
+        '  div.mystery-question.big', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.mystery-what', \
+        '      span.mystery-asked "💂 Snooze"', \
+        '      span.mystery-asked "🦆 Duck"', \
+        '      span.mystery-asked "🍰 Pantry"', \
+        '    span.mystery-answers', \
+        '      span.mystery-answer', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        "✗"', \
+        '      span.mystery-answer', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        "🤔"' \
+    ])
+    unittestDeepEqual(testText(testFind(model, 'bright')), [ \
+        '💂', \
+        'Snooze' \
+    ])
+
+    # The answer is a secret
+    objectSet(view, 'phase', 'think')
+    unittestDeepEqual(testText(testFind(mysteryRender(testMain(view)), 'mystery-answers')), [ \
+        '🐸', \
+        '✗', \
+        '🐱', \
+        '🤫' \
+    ])
+
+    # The answers of the others
+    unittestDeepEqual(testText(testFind(mysteryRender(testMain(testMysteryView({'log': [testMysteryWrong]}))), 'mystery-question')), [ \
+        '🐸', \
+        '🤡 Giggles', \
+        '🐟 Trout', \
+        '🍰 Pantry', \
+        '❌ Wrong!' \
+    ])
+    unittestDeepEqual(testText(testFind(mysteryRender(testMain(testMysteryView({'log': [testMysteryNone]}))), 'mystery-question')), [ \
+        '🐱', \
+        '💂 Snooze', \
+        '🐟 Trout', \
+        '🍰 Pantry', \
+        '🦊', \
+        '✗', \
+        '🐸', \
+        '✗' \
+    ])
+
+    # Who did it
+    model = mysteryRender(testMain(testMysteryView({'log': [testMysteryAsked], 'secret': [1, 3, 4]})))
+    unittestDeepEqual(testOutline(arrayGet(objectGet(testFind(model, 'mystery-cards'), 'elem'), 0)), [ \
+        'div.mystery-row', \
+        '  div.mystery-card', \
+        '    div.mystery-emoji "🤡"', \
+        '    div.mystery-name "Giggles"', \
+        '  div.mystery-card.bright', \
+        '    div.mystery-emoji "💂"', \
+        '    div.mystery-name "Snooze"' \
+    ])
+endfunction
+unittestRunTest('testMysteryRender_main')
+
+
+async function testMysteryRender_book():
+    # The detective taps cards to pick them, and marks to guess
+    game = testPhone(testMysteryPhoneView(), {'local': {'pick0': 1}, 'hint': {'ask': [1, 3, 4]}})
+    book = testFind(mysteryRender(game), 'mystery-book')
+    unittestDeepEqual(testOutline(book), [ \
+        'div.mystery-book', \
+        '  div.book style=--columns: 3', \
+        '    div.book-row.head', \
+        '      span.book-kind "Who?"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '    div.book-row', \
+        '      button.book-card.found.mine @click "🤡 Giggles"', \
+        '      span.book-mark.known2 "✓"', \
+        '      span.book-mark.known1 "✗"', \
+        '      span.book-mark.known1 "✗"', \
+        '    div.book-row', \
+        '      button.book-card.picked.advice @click "💂 Snooze"', \
+        '      span.book-mark.known1 "✗"', \
+        '      button.book-mark.guess @click "✗?"', \
+        '      button.book-mark.guess @click ""', \
+        '    div.book-row.head', \
+        '      span.book-kind "With what?"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '    div.book-row', \
+        '      button.book-card.found @click "🐟 Trout"', \
+        '      span.book-mark.known1 "✗"', \
+        '      button.book-mark.guess @click ""', \
+        '      span.book-mark.known2 "✓"', \
+        '    div.book-row', \
+        '      button.book-card.advice @click "🦆 Duck"', \
+        '      span.book-mark.known1 "✗"', \
+        '      button.book-mark.guess @click ""', \
+        '      button.book-mark.guess @click "✓?"', \
+        '    div.book-row.head', \
+        '      span.book-kind "Where?"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '      span.book-mark', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '    div.book-row', \
+        '      button.book-card.advice @click "🍰 Pantry"', \
+        '      span.book-mark.known1 "✗"', \
+        '      span.book-mark.known1 "✗"', \
+        '      button.book-mark.guess @click ""', \
+        '    div.book-row', \
+        '      button.book-card.found @click "📚 Library"', \
+        '      span.book-mark.known1 "✗"', \
+        '      span.book-mark.known1 "✗"', \
+        '      span.book-mark.known1 "✗"' \
+    ])
+    unittestDeepEqual(testUse(book), [ \
+        '🤡 Giggles => local pick0 0', \
+        '💂 Snooze => local pick0 null', \
+        '✗? => move {"note":1,"seat":1}', \
+        'click => move {"note":1,"seat":2}', \
+        '🐟 Trout => local pick1 2', \
+        'click => move {"note":2,"seat":1}', \
+        '🦆 Duck => local pick1 3', \
+        'click => move {"note":3,"seat":1}', \
+        '✓? => move {"note":3,"seat":2}', \
+        '🍰 Pantry => local pick2 4', \
+        'click => move {"note":4,"seat":2}', \
+        '📚 Library => local pick2 5' \
+    ])
+
+    # Someone that's only watching, at the end
+    book = testFind(mysteryRender(testMain(testMysteryPhoneView({'secret': [1, 3, 4]}), {'seat': 0})), 'mystery-book')
+    unittestDeepEqual(testText(testFind(book, 'solved')), ['💂 Snooze'])
+    unittestDeepEqual(testUse(book), [])
+endfunction
+unittestRunTest('testMysteryRender_book')
+
+
+async function testMysteryRender_wait():
+    # Someone else's turn - what was asked is there, too
+    waiting = {'waiting': [1]}
+    unittestDeepEqual(testMysteryTop({}, waiting), [ \
+        ['⚰️ Colonel Kernel is dead!'], \
+        [] \
+    ])
+    unittestDeepEqual(testMysteryTop({'log': [testMysteryAsked]}, waiting), [ \
+        [ \
+            '🦊', \
+            '💂 Snooze', \
+            '🦆 Duck', \
+            '🍰 Pantry', \
+            '🐸', \
+            '✗', \
+            '🐱', \
+            '🤫' \
+        ], \
+        [] \
+    ])
+    model = mysteryRender(testPhone(testMysteryPhoneView({'log': [testMysteryWrong, testMysteryAsked]}), waiting))
+    unittestDeepEqual(testOutline(testFind(model, 'mystery-log')), [ \
+        'div.mystery-log', \
+        '  div.heading "What was asked"', \
+        '  div.mystery-question', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    span.mystery-what', \
+        '      span.mystery-asked "💂"', \
+        '      span.mystery-asked "🦆"', \
+        '      span.mystery-asked "🍰"', \
+        '    span.mystery-answers', \
+        '      span.mystery-answer', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        "✗"', \
+        '      span.mystery-answer', \
+        '        span.avatar style=--p: #ffc21a "🐱"', \
+        '        "🤫"', \
+        '  div.mystery-question', \
+        '    span.avatar style=--p: #2f8dff "🐸"', \
+        '    span.mystery-what', \
+        '      span.mystery-asked "🤡"', \
+        '      span.mystery-asked "🐟"', \
+        '      span.mystery-asked "🍰"', \
+        '    span.mystery-answers', \
+        '      span.mystery-answer "❌ Wrong!"' \
+    ])
+endfunction
+unittestRunTest('testMysteryRender_wait')
+
+
+async function testMysteryRender_show():
+    asked = {'asker': 1, 'cards': [0, 2, 4], 'cannot': [], 'shower': 0, 'card': null}
+    unittestDeepEqual(testMysteryTop({'log': [asked], 'phase': 'show', 'shows': [0, 2]}), [ \
+        [ \
+            'Bob asked. Which do you show them?', \
+            '🤡 Giggles', \
+            '🐟 Trout' \
+        ], \
+        [ \
+            '🤡 Giggles => move {"show":0}', \
+            '🐟 Trout => move {"show":2}' \
+        ] \
+    ])
+endfunction
+unittestRunTest('testMysteryRender_show')
+
+
+async function testMysteryRender_ask():
+    # Nothing is picked, or only some of it
+    unittestDeepEqual(testMysteryTop({}), [ \
+        [ \
+            'Pick a suspect, a weapon, and a room to ask about.', \
+            '🔎 Ask!', \
+            '☝️ Accuse…' \
+        ], \
+        [] \
+    ])
+    unittestDeepEqual(testMysteryTop({}, {'local': {'pick0': 1, 'pick2': 4}}), [ \
+        [ \
+            'Pick a suspect, a weapon, and a room to ask about.', \
+            '🔎 Ask!', \
+            '☝️ Accuse…' \
+        ], \
+        [] \
+    ])
+
+    # A question or an accusation is ready
+    picks = {'pick0': 1, 'pick1': 3, 'pick2': 4}
+    unittestDeepEqual(testMysteryTop({}, {'local': picks}), [ \
+        [ \
+            '💂 Snooze', \
+            '🦆 Duck', \
+            '🍰 Pantry', \
+            '🔎 Ask!', \
+            '☝️ Accuse…' \
+        ], \
+        [ \
+            '🔎 Ask! => move {"ask":[1,3,4]}', \
+            '☝️ Accuse… => local accusing true' \
+        ] \
+    ])
+    unittestDeepEqual(testMysteryTop({}, {'local': objectAssign({'accusing': true}, picks)}), [ \
+        [ \
+            "Are you sure? If you're wrong, you miss some turns.", \
+            '💂 Snooze', \
+            '🦆 Duck', \
+            '🍰 Pantry', \
+            'I accuse!', \
+            'Not yet' \
+        ], \
+        [ \
+            'I accuse! => move {"accuse":[1,3,4]}', \
+            'Not yet => local accusing false' \
+        ] \
+    ])
+
+    # A hint's button glows, once its cards are picked
+    top = mysteryControls(testPhone(testMysteryPhoneView(), {'local': picks, 'hint': {'ask': [1, 3, 4]}}), null)
+    unittestDeepEqual(testText(testFind(top, 'advice')), ['🔎 Ask!'])
+    hint = {'accuse': [1, 3, 4]}
+    top = mysteryControls(testPhone(testMysteryPhoneView(), {'local': picks, 'hint': hint}), null)
+    unittestDeepEqual(testText(testFind(top, 'advice')), ['☝️ Accuse…'])
+    top = mysteryControls(testPhone(testMysteryPhoneView(), {'local': objectAssign({'accusing': true}, picks), 'hint': hint}), null)
+    unittestDeepEqual(testText(testFind(top, 'advice')), ['I accuse!'])
+endfunction
+unittestRunTest('testMysteryRender_ask')
+
+
+async function testMysteryRender_think():
+    shown = objectAssign(objectCopy(testMysteryAsked), {'card': 3})
+    unittestDeepEqual(testMysteryTop({'log': [shown], 'phase': 'think'}), [ \
+        [ \
+            'Cat has 🦆 Duck', \
+            'OK', \
+            '☝️ Accuse…' \
+        ], \
+        ['OK => move {"done":true}'] \
+    ])
+    unittestDeepEqual(testMysteryTop({'log': [objectAssign(objectCopy(testMysteryNone), {'asker': 0})], 'phase': 'think'}), [ \
+        [ \
+            'No one has any of them!', \
+            'OK', \
+            '☝️ Accuse…' \
+        ], \
+        ['OK => move {"done":true}'] \
+    ])
+endfunction
+unittestRunTest('testMysteryRender_think')

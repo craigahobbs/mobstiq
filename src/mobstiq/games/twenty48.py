@@ -122,6 +122,12 @@ class Twenty48(Game):
         return 'No more moves!' if self.is_stuck(seat) else 'Slide!'
 
 
+    def prompt(self, seat):
+        if seat is None:
+            return 'Slide the tiles on your phone. Two that are the same merge, for as many points.'
+        return 'You\'re stuck!' if self.is_stuck(seat) else 'Swipe to slide all of the tiles. Two that are the same merge.'
+
+
     def view(self, seat):
         if seat is None:
             return {'boards': self.boards}

@@ -7,6 +7,8 @@ import unittest.mock
 
 from mobstiq.game import Game, InvalidMove, TurnGame
 from mobstiq.games import GAMES
+from mobstiq.games.adventure import Adventure
+from mobstiq.games.bingo import Bingo
 from mobstiq.games.mines import COLUMNS, ROWS, Mines
 from mobstiq.games.tic_tac_toe import TicTacToe
 
@@ -89,6 +91,16 @@ class TestBots(unittest.TestCase):
         game.flags = {0, 1}
         game.opened = set(range(2, COLUMNS * ROWS))
         self.assertIn(Player(game, 0, 0.5, game.rand).act()[1], ({'flag': 0}, {'flag': 1}))
+
+
+    def test_waiting(self):
+        # The player's hero is walking, or their bingo was wrong
+        game = create_game(Adventure, 1)
+        game.path = [1]
+        self.assertIsNone(Player(game, 0, 0.5, game.rand).act())
+        game = create_game(Bingo, 2)
+        game.play(0, {'bingo': True})
+        self.assertIsNone(Player(game, 0, 0.5, game.rand).act())
 
 
 class TestFun(unittest.TestCase):

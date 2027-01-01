@@ -136,6 +136,12 @@ class Derby(Game):
         return {'ready': 'On your marks…', 'green': 'Go!', 'red': 'STOP!', 'result': f'Heat {self.heat} of {HEATS}'}[self.phase]
 
 
+    def prompt(self, seat):
+        if self.phase == 'red':
+            return 'Don\'t move! You\'ll go back if you do.'
+        return 'Tap left, right, left, right... But stop when it\'s red!'
+
+
     def view(self, seat):
         view = {'phase': self.phase, 'heat': self.heat, 'heats': HEATS}
         if seat is None:

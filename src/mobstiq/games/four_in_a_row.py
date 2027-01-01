@@ -50,9 +50,9 @@ class FourInARow(TurnGame):
         self.event('drumTomLow')
         self.line = self.find_line(row, column)
         if self.line:
-            self.finish([self.turn])
+            self.finish([self.turn], 'Four in a row!')
         elif None not in self.cells:
-            self.finish([0, 1])
+            self.finish([0, 1], 'The board is full')
         else:
             self.turn = self.next_seat(self.turn)
 
@@ -70,6 +70,12 @@ class FourInARow(TurnGame):
             if len(line) >= 4:
                 return line
         return []
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return 'Four in a row wins - across, down, or diagonally'
+        return 'Tap a column to drop your disc. Get four in a row!' if seat == self.turn else None
 
 
     def view(self, seat):

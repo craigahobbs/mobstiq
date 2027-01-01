@@ -44,8 +44,17 @@ struct GameInfo
     # True if the computer can be one of the players
     optional bool computer
 
-    # True if the game is saved for its player, so that they can leave it and come back - it's only for one-player games
+    # True if computer players fill the empty seats, up to the minimum number of players
+    optional bool fill
+
+    # True if the game is saved for the player that set it up, so that they can leave it and come back
     optional bool saves
+
+    # True if the players work together - they all win, or no one does
+    optional bool together
+
+    # True if the game has no song - its players are listening for something else
+    optional bool quiet
 
     # The game's one-line description
     string description
@@ -98,6 +107,9 @@ struct PartyState
 
     # The players that are here
     PlayerState[] players
+
+    # True if the main screen plays music
+    bool music
 
     # The player whose phone it is
     optional PlayerState self
@@ -152,6 +164,9 @@ struct GameState
 
     # The one-line message at the top of the screen
     optional string status
+
+    # What to do now, for a player's phone, or what the game is about, for the main screen
+    optional string prompt
 
     # The move that the player asked for a hint about - it's what they'd do if they were the best computer player
     optional any{} hint
@@ -213,6 +228,9 @@ struct MobstiqConfig
     # The map of player ID to player
     Player{} players
 
+    # True if the main screen plays music (the default)
+    optional bool music
+
 
 # A registered player
 struct Player
@@ -267,6 +285,21 @@ action gameState
 
         # The tag of the state that the screen has
         optional string tag
+
+    output (StateResponse)
+
+
+# Turn the main screen's music on or off. Anyone can, and so can the main screen.
+action partyMusic
+    urls
+        POST
+
+    input
+        # The player ID, for a player's phone
+        optional PlayerID id
+
+        # True to turn the music on
+        bool music
 
     output (StateResponse)
 

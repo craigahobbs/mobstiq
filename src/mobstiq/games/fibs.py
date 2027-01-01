@@ -158,6 +158,16 @@ class Fibs(RoundGame):
         return super().status(seat)
 
 
+    def prompt(self, seat):
+        if self.phase == 'write':
+            if seat is None or seat in self.waiting():
+                return f'Fill in the blank with a fib - it\'s {FOOL_POINTS} points for each player that believes it'
+            return 'Good one. Now wait for the others\' fibs...'
+        if self.phase == 'vote':
+            return f'One of these is true, and the rest are fibs. Find the truth for {TRUTH_POINTS} points!'
+        return None
+
+
     def view(self, seat):
         is_reveal = self.phase == 'reveal'
         view = {

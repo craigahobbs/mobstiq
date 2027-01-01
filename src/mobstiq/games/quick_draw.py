@@ -138,6 +138,14 @@ class QuickDraw(RoundGame):
         return 'Steady…' if self.phase == 'steady' else ''
 
 
+    def prompt(self, seat):
+        if self.phase == 'reveal':
+            return None
+        if self.times.get(seat, 0) is None:
+            return 'You\'re out until the next round'
+        return 'Tap your phone when it says DRAW! - not before'
+
+
     def view(self, seat):
         view = {'phase': self.phase, 'round': self.round, 'word': self.word, 'wanted': self.wanted}
         if seat is not None:

@@ -21,7 +21,10 @@ from .games import GAMES
 # A player is here if their phone asked for the state in the last few seconds. It stops asking when it's locked.
 HERE_SECONDS = 8
 
-# How often a game that's saved for its player is saved while they're playing, in seconds. It's always saved when they leave.
+# The level of the computer players that fill a game's empty seats
+FILL_LEVEL = 'medium'
+
+# How often a game that's saved is saved while it's being played, in seconds. It's always saved when they leave.
 SAVE_SECONDS = 5
 
 # A player that registers with the name of someone that's been away this long is that player (e.g., on a new phone)
@@ -30,17 +33,20 @@ AWAY_SECONDS = 60
 
 class Party:
     """
-    The party. Its players are kept in the configuration file. The game, if any, is only kept in memory.
+    The party. Its players, and whether it has music, are kept in the configuration file. The game, if any, is only kept in memory.
 
     The game is in setup until it's started. A player ID is a secret - it's how a player's phone says who it is - so other
     players are identified by their seat in the game.
     """
 
-    def __init__(self, players):
+    def __init__(self, players, music=True):
         #: The map of player ID to player
         self.players = players
 
-        #: True if the players changed and must be saved
+        #: True if the main screen plays music
+        self.music = music
+
+        #: True if the players or the music changed and must be saved
         self.unsaved = False
 
         #: The map of player ID to the time that the player's phone last asked for the state
@@ -65,7 +71,7 @@ class Party:
         #: The game, or None if there's no game or it's in setup
         self.game = None
 
-        #: The time that the game was last saved, if it's one that's saved for its player
+        #: The time that the game was last saved, if it's one that's saved
         self.save_time = 0
 
         #: The number of games so far - the front-end's state of a game (e.g., the selected square) is only for that game
@@ -131,6 +137,12 @@ class Party:
         while unique.lower() in names:
             unique, number = f'{name} {number}', number + 1
         return unique
+
+
+    def set_music(self, music):
+        """Turn the main screen's music on or off"""
+        self.music = music
+        self.unsaved = True
 
 
     #
@@ -201,7 +213,7 @@ class Party:
             self.computers.pop(seat_id, None)
             if not self.humans():
                 self.stop_game(player_id)
-        elif self.game_class.INFO.get('saves'):
+        elif self.game_class.INFO.get('saves') and self.humans() == [seat]:
             # The player can come back to it
             self.stop_game(player_id)
         elif seat not in self.game.gone:
@@ -222,33 +234,39 @@ class Party:
 
     def start_game(self, player_id, is_fresh):
         """
-        Start the game in setup. If it's saved for its player, it's where they left it, unless it's a fresh start - which can be while
-        they're playing it, too.
+        Start the game in setup. If it's saved for the player that set it up, it's where they left it, unless it's a fresh start - which
+        can be while it's being played, too.
         """
         if is_fresh and self.game is not None and self.game_class.INFO.get('saves') and player_id in self.seats:
+            self.seats = [seat_id for seat, seat_id in enumerate(self.seats) if seat not in self.game.gone]
             self.game = None
             self.game_count += 1
         self.check_setup()
         if player_id not in self.seats:
             raise chisel.ActionError('InvalidPlayer')
-        if len(self.seats) < self.game_class.INFO['minPlayers']:
-            raise chisel.ActionError('TooFewPlayers')
+        while len(self.seats) < self.game_class.INFO['minPlayers']:
+            if not self.game_class.INFO.get('fill'):
+                raise chisel.ActionError('TooFewPlayers')
+
+            # The empty seats are computer players, like the last one that was added
+            levels = [computer['level'] for computer in self.computers.values()]
+            self.add_computer(player_id, levels[-1] if levels else FILL_LEVEL)
         self.game = self.game_class([self.get_player(seat_id)['name'] for seat_id in self.seats], time.time(), self.rand)
         self.game.set_underdogs([self.droughts.get(seat_id, 0) for seat_id in self.seats])
         if self.game_class.INFO.get('saves'):
             if not is_fresh and self.get_saved() is not None:
-                self.game.load(self.players[player_id]['saves'][self.game_class.INFO['name']])
+                self.game.load(self.players[self.seats[0]]['saves'][self.game_class.INFO['name']])
             self.save_game()
 
 
     def get_saved(self):
-        """Get where the player of the game in setup left off, or None if they don't have a saved game"""
+        """Get where the player that set up the game left off, or None if they don't have a saved game"""
         save = self.get_player(self.seats[0]).get('saves', {}).get(self.game_class.INFO['name'])
         return self.game_class.describe(save) if save is not None else None
 
 
     def save_game(self):
-        """Save the game for its player, if it's one that's saved. Once it's over, there's nothing to come back to."""
+        """Save the game for the player that set it up, if it's one that's saved. Once it's over, there's nothing to come back to."""
         if self.game is not None and self.game_class.INFO.get('saves'):
             self.save_time = time.time()
             name = self.game_class.INFO['name']
@@ -290,13 +308,16 @@ class Party:
         self.game.advance(now)
         if now >= self.save_time + SAVE_SECONDS:
             self.save_game()
+        last_seat = None
         if self.thought is not None and self.thought.move is not None and self.thought.time <= now:
-            thought, self.thought = self.thought, None
-            self.game.play(thought.seat, thought.move)
+            last_seat, move = self.thought.seat, self.thought.move
+            self.thought = None
+            self.game.play(last_seat, move)
         if self.thought is None and self.game.winners is None:
             seat = next((seat for seat in self.game.waiting() if self.seats[seat] in self.computers), None)
             if seat is not None:
-                self.thought = Thought(self.game, seat, LEVELS.index(self.computers[self.seats[seat]]['level']), self.rand)
+                level = LEVELS.index(self.computers[self.seats[seat]]['level'])
+                self.thought = Thought(self.game, seat, level, self.rand, seat == last_seat)
         self.check_winners()
 
 
@@ -362,7 +383,10 @@ class Party:
             self.advance(now)
 
         # Get the state and its tag
-        state = {'players': [self.player_state(other_id) for other_id in self.players if self.is_here(other_id)]}
+        state = {
+            'players': [self.player_state(other_id) for other_id in self.players if self.is_here(other_id)],
+            'music': self.music
+        }
         if player_id in self.players:
             state['self'] = self.player_state(player_id)
         if self.game_class is not None:

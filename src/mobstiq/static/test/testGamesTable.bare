@@ -3,6 +3,7 @@
 
 include <unittest.bare>
 include <unittestMock.bare>
+include '../games/conquest.bare'
 include '../games/crazyEights.bare'
 include '../games/dots.bare'
 include '../games/liarsDice.bare'
@@ -13,6 +14,355 @@ include '../games/wordRace.bare'
 include '../games/yacht.bare'
 include '../ui.bare'
 include 'testHelpers.bare'
+
+
+#
+# Conquest
+#
+
+
+# Create a Conquest view - there are four lands, and the first player has two of them
+function testConquestView(members):
+    lands = []
+    for owner, ixLand in [0, 0, 1, null]:
+        x = 20 + 40 * ixLand
+        arrayPush(lands, {'name': 'Land ' + ixLand, 'shape': 'M' + ixLand, 'x': x, 'y': 20, 'owner': owner, 'troops': 2 + 3 * ixLand})
+    endfor
+    view = { \
+        'box': [3, 4, 160, 40], \
+        'lands': lands, \
+        'realms': [ \
+            {'name': 'West', 'emoji': '🥒', 'bonus': 3, 'lands': [0, 1], 'shape': 'W', 'owner': 0}, \
+            {'name': 'East', 'emoji': '🧊', 'bonus': 2, 'lands': [2, 3], 'shape': 'E', 'owner': null} \
+        ], \
+        'goal': 60, \
+        'phase': 'place', \
+        'turn': 0, \
+        'reserves': 4, \
+        'incomes': [[5, 6], [1, 3]], \
+        'stars': [2, 0], \
+        'battle': null \
+    }
+    return if(members != null, objectAssign(view, members), view)
+endfunction
+
+
+# Create the last attack in a Conquest view
+function testConquestBattle(taken, enemy):
+    return {'from': 1, 'to': 2, 'seats': [0, enemy], 'dice': [[6, 1], [3]], 'lost': [0, 2], 'taken': taken}
+endfunction
+
+
+# Render the first player's phone
+function testConquestPhone(members, local, hint):
+    game = testPhone(testConquestView(members), {'local': if(local != null, local, {})})
+    if hint != null:
+        objectSet(game, 'hint', hint)
+    endif
+    return conquestRender(game)
+endfunction
+
+
+# Get the classes, and the text, of a map's special lands
+function testConquestMarks(model):
+    marks = []
+    for shape in objectGet(testFind(model, 'conquest-map'), 'elem'):
+        attr = objectGet(shape, 'attr')
+        class = objectGet(attr, 'class')
+        if stringStartsWith(class, 'land-mark'):
+            arrayPush(marks, objectGet(attr, 'd') + stringSlice(class, 9))
+        elif class == 'chance':
+            arrayPush(marks, arrayJoin(testText(shape), ''))
+        endif
+    endfor
+    return marks
+endfunction
+
+
+function testConquestRender_main():
+    model = conquestRender(testMain(testConquestView({'battle': testConquestBattle(true, 1)})))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.conquest-main', \
+        '  div.conquest-side', \
+        '    div.conquest-players', \
+        '      div.note "First to 60 points"', \
+        '      div.note "Each turn:"', \
+        '      div.conquest-row.turn', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.conquest-income "+5"', \
+        '        span.conquest-stars "⭐⭐"', \
+        '      div.conquest-row', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.conquest-income "+1"', \
+        '        span.conquest-stars ""', \
+        '    div.conquest-battle', \
+        '      div.note "Land 2 falls!"', \
+        '      div.conquest-row', \
+        '        span.avatar style=--p: #ff4d5e "🦊"', \
+        '        span.dice', \
+        '          div.die', \
+        '            svg.pips viewBox=0 0 100 100', \
+        '              circle cx=25 cy=25 r=10', \
+        '              circle cx=75 cy=25 r=10', \
+        '              circle cx=25 cy=50 r=10', \
+        '              circle cx=75 cy=50 r=10', \
+        '              circle cx=25 cy=75 r=10', \
+        '              circle cx=75 cy=75 r=10', \
+        '          div.die', \
+        '            svg.pips viewBox=0 0 100 100', \
+        '              circle cx=50 cy=50 r=10', \
+        '        span.conquest-lost ""', \
+        '      div.conquest-row', \
+        '        span.avatar style=--p: #2f8dff "🐸"', \
+        '        span.dice', \
+        '          div.die', \
+        '            svg.pips viewBox=0 0 100 100', \
+        '              circle cx=25 cy=25 r=10', \
+        '              circle cx=50 cy=50 r=10', \
+        '              circle cx=75 cy=75 r=10', \
+        '        span.conquest-lost "−2"', \
+        '  div.stage', \
+        '    svg.conquest-map viewBox=3 4 160 40', \
+        '      path.land d=M0 fill=#ff4d5e', \
+        '      path.land d=M1 fill=#ff4d5e', \
+        '      path.land d=M2 fill=#2f8dff', \
+        '      path.land d=M3 fill=#8a93a5', \
+        '      path.realm d=W', \
+        '      path.realm d=E', \
+        '      line.attack x1=60 y1=20 x2=100 y2=20', \
+        '      circle.troops cx=20 cy=20 r=15', \
+        '      text.troop-count x=20 y=21 "2"', \
+        '      circle.troops cx=60 cy=20 r=15', \
+        '      text.troop-count x=60 y=21 "5"', \
+        '      circle.troops cx=100 cy=20 r=15', \
+        '      text.troop-count x=100 y=21 "8"', \
+        '      circle.troops cx=140 cy=20 r=15', \
+        '      text.troop-count x=140 y=21 "11"', \
+        '      text.realm-emoji x=35 y=7 "🥒"', \
+        '      text.realm-emoji x=75 y=7 "🥒"', \
+        '      text.realm-emoji x=115 y=7 "🧊"', \
+        '      text.realm-emoji x=155 y=7 "🧊"', \
+        '  div.conquest-side', \
+        '    div.conquest-realms', \
+        '      div.conquest-realm.ruled style=--p: #ff4d5e', \
+        '        "🥒 West "', \
+        '        span.conquest-bonus "+3"', \
+        '      div.conquest-realm', \
+        '        "🧊 East "', \
+        '        span.conquest-bonus "+2"' \
+    ])
+endfunction
+unittestRunTest('testConquestRender_main')
+
+
+async function testConquestRender_waiting():
+    # It's someone else's turn, and they attacked a land that no one rules
+    game = testPhone(testConquestView({'battle': testConquestBattle(false, null)}), {'waiting': [1]})
+    model = conquestRender(game)
+    unittestDeepEqual(testControls(model), [])
+    unittestDeepEqual(testText(testFind(model, 'conquest-battle')), [ \
+        'Land 2 holds!', \
+        '🦊', \
+        '🏳️', \
+        '−2' \
+    ])
+    unittestEqual(testFind(model, 'conquest-controls'), null)
+
+    # No one has attacked yet
+    model = conquestRender(testPhone(testConquestView({'battle': null}), {'waiting': [1]}))
+    unittestEqual(testFind(model, 'conquest-battle'), null)
+endfunction
+unittestRunTest('testConquestRender_waiting')
+
+
+async function testConquestRender_place():
+    # Tap a land
+    model = testConquestPhone(null, null, {'place': 1, 'count': 4})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), ['You have 4 new troops. Tap one of your lands.'])
+    unittestDeepEqual(testUse(model), [ \
+        'click => local selected 0', \
+        'click => local selected 1' \
+    ])
+    unittestDeepEqual(testConquestMarks(model), ['M1 advice'])
+
+    # How many?
+    model = testConquestPhone(null, {'selected': 1}, {'place': 1, 'count': 4})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Land 1 ', \
+        '5', \
+        ' gets…', \
+        '1 troop', \
+        'All 4' \
+    ])
+    unittestDeepEqual(testUse(testFind(model, 'conquest-controls')), [ \
+        '1 troop => move {"count":1,"place":1}', \
+        'All 4 => move {"count":4,"place":1}' \
+    ])
+    unittestDeepEqual( \
+        testOutline(testFind(testFind(model, 'conquest-controls'), 'advice')), \
+        ['button.button.advice @click "All 4"'] \
+    )
+
+    # There's only one left
+    model = testConquestPhone({'reserves': 1})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), ['You have 1 new troop. Tap one of your lands.'])
+    model = testConquestPhone({'reserves': 1}, {'selected': 0})
+    unittestDeepEqual(testUse(testFind(model, 'conquest-controls')), ['1 troop => move {"count":1,"place":0}'])
+endfunction
+unittestRunTest('testConquestRender_place')
+
+
+async function testConquestRender_attack():
+    members = {'phase': 'attack', 'left': 2, 'attacks': {'1': {'2': 74, '3': 8}}}
+
+    # Tap a land, and then one next to it
+    model = testConquestPhone(members)
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Attack! Tap one of your lands.', \
+        'You can take 2 more lands in this turn', \
+        'Done attacking' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'click => local selected 1', \
+        'Done attacking => move {"done":true}' \
+    ])
+    model = testConquestPhone(members, {'selected': 1, 'target': 0}, {'from': 1, 'to': 2, 'all': true})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Who does ', \
+        'Land 1 ', \
+        '5', \
+        ' attack?', \
+        'You can take 2 more lands in this turn', \
+        'Done attacking' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'click => local selected 1', \
+        'click => local target 2', \
+        'click => local target 3', \
+        'Done attacking => move {"done":true}' \
+    ])
+    unittestDeepEqual(testConquestMarks(model), [ \
+        'M1 selected advice', \
+        'M2 near advice', \
+        'M3 near', \
+        '74%', \
+        '8%' \
+    ])
+    model = testConquestPhone(members, {'selected': 1, 'target': 2}, {'from': 1, 'to': 2, 'all': true})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Land 1 ', \
+        '5', \
+        ' ⚔️ ', \
+        'Land 2 ', \
+        '8', \
+        '🎲 Roll once', \
+        '⚔️ All out! 74%', \
+        'You can take 2 more lands in this turn', \
+        'Done attacking' \
+    ])
+    unittestDeepEqual(testUse(testFind(model, 'conquest-controls')), [ \
+        '🎲 Roll once => move {"all":false,"from":1,"to":2}', \
+        '⚔️ All out! 74% => move {"all":true,"from":1,"to":2}', \
+        'Done attacking => move {"done":true}' \
+    ])
+    unittestDeepEqual(testConquestMarks(model), [ \
+        'M1 selected advice', \
+        'M2 target advice', \
+        'M3 near', \
+        '74%', \
+        '8%' \
+    ])
+    unittestDeepEqual( \
+        testOutline(testFind(testFind(model, 'conquest-controls'), 'advice')), \
+        ['button.button.advice @click "⚔️ All out! 74%"'] \
+    )
+endfunction
+unittestRunTest('testConquestRender_attack')
+
+
+async function testConquestRender_attackAgain():
+    # The attack goes on from the land that was taken, or from the same one if it wasn't
+    members = {'phase': 'attack', 'left': 1, 'battle': testConquestBattle(true, 1), 'attacks': {'1': {'2': 74}, '2': {'3': 60}}}
+    model = testConquestPhone(members, {'selected': 0}, {'done': true})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Who does ', \
+        'Land 2 ', \
+        '8', \
+        ' attack?', \
+        'You can take 1 more land in this turn', \
+        'Done attacking' \
+    ])
+    unittestDeepEqual(testConquestMarks(model), [ \
+        'M2 selected', \
+        'M3 near', \
+        '60%' \
+    ])
+    unittestDeepEqual(testOutline(testFind(model, 'advice')), ['button.button.plain.advice @click "Done attacking"'])
+    objectSet(members, 'battle', testConquestBattle(false, 1))
+    unittestDeepEqual(testConquestMarks(testConquestPhone(members, {'selected': 0})), [ \
+        'M1 selected', \
+        'M2 near', \
+        '74%' \
+    ])
+
+    # It can't
+    objectSet(members, 'attacks', {'3': {'2': 50}})
+    unittestDeepEqual(testConquestMarks(testConquestPhone(members, {'selected': 0})), [])
+endfunction
+unittestRunTest('testConquestRender_attackAgain')
+
+
+async function testConquestRender_move():
+    members = {'phase': 'move', 'moves': {'1': [0]}}
+    model = testConquestPhone(members)
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Move some troops? Tap where they are.', \
+        'End your turn' \
+    ])
+    model = testConquestPhone(members, {'selected': 1})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Where do the troops in ', \
+        'Land 1 ', \
+        '5', \
+        ' go?', \
+        'End your turn' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'click => local target 0', \
+        'click => local selected 1', \
+        'End your turn => move {"done":true}' \
+    ])
+
+    # How many?
+    model = testConquestPhone(members, {'selected': 1, 'target': 0}, {'from': 1, 'to': 0, 'count': 4})
+    unittestDeepEqual(testText(testFind(model, 'conquest-controls')), [ \
+        'Land 1 ', \
+        '5', \
+        ' → ', \
+        'Land 0 ', \
+        '2', \
+        '−', \
+        'Move 4', \
+        '+', \
+        'End your turn' \
+    ])
+    unittestDeepEqual(testUse(testFind(model, 'conquest-controls')), [ \
+        '− => local count 1 0 3', \
+        'Move 4 => move {"count":4,"from":1,"to":0}', \
+        'End your turn => move {"done":true}' \
+    ])
+    unittestDeepEqual( \
+        testOutline(testFind(testFind(model, 'conquest-controls'), 'advice')), \
+        ['button.button.advice @click "Move 4"'] \
+    )
+    model = testConquestPhone(members, {'selected': 1, 'target': 0, 'count 1 0': 1})
+    unittestDeepEqual(testUse(testFind(model, 'conquest-controls')), [ \
+        'Move 1 => move {"count":1,"from":1,"to":0}', \
+        '+ => local count 1 0 2', \
+        'End your turn => move {"done":true}' \
+    ])
+endfunction
+unittestRunTest('testConquestRender_move')
 
 
 #
@@ -262,7 +612,7 @@ async function testLiarsDiceRender_firstBid():
         'click => local selected [1,4]', \
         'click => local selected [1,5]', \
         'click => local selected [1,6]', \
-        'Bid 1 => move {"count":1,"face":1}' \
+        'Bid 1 × => move {"count":1,"face":1}' \
     ])
 
     # It's not the player's turn
@@ -283,7 +633,7 @@ async function testLiarsDiceRender_nextBid():
         'click => local selected [3,4]', \
         'click => local selected [3,5]', \
         'click => local selected [3,6]', \
-        'Bid 3 => move {"count":3,"face":1}', \
+        'Bid 3 × => move {"count":3,"face":1}', \
         'Liar! => move {"liar":true}' \
     ])
 
@@ -299,7 +649,7 @@ async function testLiarsDiceRender_nextBid():
         'click => local selected [4,4]', \
         'click => local selected [4,5]', \
         'click => local selected [4,6]', \
-        'Bid 4 => move {"count":4,"face":2}', \
+        'Bid 4 × => move {"count":4,"face":2}', \
         'Liar! => move {"liar":true}' \
     ])
 
@@ -424,6 +774,16 @@ endfunction
 unittestRunTest('testMinesRender_resting')
 
 
+async function testMinesRender_looking():
+    # The field is clear. No one can dig, but they can go to the next one once they've had a look.
+    view = objectAssign(testMinesView(true), {'looking': true})
+    unittestDeepEqual(testUse(minesRender(testPhone(view))), ['Next => move {"next":true}'])
+    unittestEqual(testFind(minesRender(testPhone(view)), 'resting'), null)
+    unittestDeepEqual(testControls(minesRender(testPhone(view, {'waiting': [1]}))), [])
+endfunction
+unittestRunTest('testMinesRender_looking')
+
+
 #
 # 2048
 #
@@ -478,8 +838,7 @@ async function testTwenty48Render_phone():
         '      span.number.long style=--h: 110; --l: 60% "1024"', \
         '    div.cell.slot', \
         '      span.number.long style=--h: -52; --l: 60% "65536"', \
-        '  mobstiq-swipe id=swipe @swipe', \
-        '  div.note "Swipe!"' \
+        '  mobstiq-swipe id=swipe @swipe' \
     ])
     unittestDeepEqual( \
         testUse(model, {'documentInputValue': {'swipe': 0}}), \
@@ -580,7 +939,7 @@ endfunction
 unittestRunTest('testWordRaceRender_phone')
 
 
-function testWordRaceRender_done():
+async function testWordRaceRender_done():
     view = {'round': 1, 'rounds': 3, 'guessing': false, 'word': 'lunar', 'guesses': [{'word': 'lunar', 'marks': 'ggggg'}]}
     model = wordRaceRender(testPhone(view, {'local': {'typed': 'ma'}, 'waiting': [1]}))
     unittestDeepEqual(testText(testFind(model, 'word')), ['lunar'])
@@ -592,6 +951,9 @@ function testWordRaceRender_done():
         '3: div.cell.tile-letter.g "A"', \
         '4: div.cell.tile-letter.g "R"' \
     ])
+
+    # They can go to the next word once they've had a look
+    unittestDeepEqual(testUse(wordRaceRender(testPhone(view))), ['Next => move {"next":true}'])
 endfunction
 unittestRunTest('testWordRaceRender_done')
 

@@ -16,8 +16,7 @@ function twenty48Render(game):
     endif
     return uiDiv('swiping', [ \
         twenty48Board(objectGet(view, 'board'), objectGet(view, 'new')), \
-        if(objectHas(game, 'moveFn'), uiSwipe(game, 'slide', false)), \
-        uiDiv('note', 'Swipe!') \
+        if(objectHas(game, 'moveFn'), uiSwipe(game, 'slide', false)) \
     ])
 endfunction
 

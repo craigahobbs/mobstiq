@@ -5,7 +5,7 @@
 [![GitHub](https://img.shields.io/github/license/craigahobbs/mobstiq)](https://github.com/craigahobbs/mobstiq/blob/main/LICENSE)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/mobstiq)](https://pypi.org/project/mobstiq/)
 
-mobstiq is a party in a box: 27 games that you play together on the TV, with your phones as the controllers. There's
+mobstiq is a party in a box: 31 games that you play together on the TV, with your phones as the controllers. There's
 nothing to install on the phones - scan the QR code and you're in.
 
 
@@ -28,6 +28,19 @@ mobstiq
 Anyone can leave a game, and it goes on without them if there are enough players left. If a phone goes to sleep, or its
 battery dies, the other players can remove the player that's away. To come back on another phone, use the same name.
 
+There's music on the TV - a song for each game. To turn it off, or back on, tap **♫** on the TV or on any phone. Echo has no song,
+since you have to listen to it.
+
+
+### Raspberry Pi
+
+Raspberry Pi OS may not have a color emoji font, and then many of the pictures in the games are empty white boxes. To fix it,
+install one, and then close and reopen the web browser:
+
+~~~ sh
+sudo apt install fonts-noto-color-emoji
+~~~
+
 
 ## Games
 
@@ -49,13 +62,17 @@ battery dies, the other players can remove the player that's away. To come back 
 | 🤥 | Liar's Dice | 2-6 | Hide your dice, raise the bid, and call the bluff. |
 | 🎲 | Yacht | 1-8 | Five dice, three rolls, and thirteen ways to regret your choices. |
 | 🔲 | Dots & Boxes | 1-6 | Draw a line. Close a box. Try not to set up the next player. |
+| 🏰 | Conquest | 1-6 | Raise an army, roll the dice, and take over a very silly world. |
+| 🔎 | Murder at the Manor | 1-6 | Who did it, with what, and where? Ask the right questions, and be the first to solve the murder. |
 | ♞ | Chess | 1-2 | The game of kings, with all of the rules. |
 | 👑 | Checkers | 1-2 | Jump, jump again, and get kinged. |
+| 🔺 | Backgammon | 1-2 | Roll the dice, race around the board, and send them back to the start. |
 | 🔴 | Four in a Row | 1-2 | Drop your discs and line up four before they do. |
 | 🚢 | Battleship | 1-2 | Your fleet is a secret on your phone. Hunt down theirs. |
 | ⚫ | Reversi | 1-2 | Trap a line of discs to flip them all to your color. |
 | 🫘 | Mancala | 1-2 | Scoop up your stones and sow them around the board. |
 | ⭕ | Tic Tac Toe | 1-2 | Three in a row. Quick, simple, and surprisingly tense. |
+| ⚙️ | The Contraption | 1-4 | Get a ridiculous machine to work, one part at a time. |
 | 🔤 | Word Race | 1-8 | Everyone hunts the same five-letter word. Find it first. |
 | 🃏 | Memory Match | 1-6 | Where was that penguin? Find the pairs before anyone else. |
 | 💣 | Mine Field | 1-8 | Clear the field together, all at once. What could go wrong? |
@@ -64,9 +81,11 @@ battery dies, the other players can remove the player that's away. To come back 
 
 ## Play the computer
 
-Is no one else around? Chess, Checkers, Four in a Row, Battleship, Reversi, Mancala, Tic Tac Toe, and Dots & Boxes have computer
-players. Pick the game, and then pick **Easy**, **Medium**, or **Hard** under "Play the computer". Easy makes a lot of mistakes,
-and hard doesn't make any on purpose.
+Is no one else around? Chess, Checkers, Backgammon, Four in a Row, Battleship, Reversi, Mancala, Tic Tac Toe, Dots & Boxes,
+Conquest, and Murder at the Manor have computer players. Pick the game, and then pick **Easy**, **Medium**, or **Hard** under
+"Play the computer". Easy makes a lot of mistakes, and hard doesn't make any on purpose.
+
+Murder at the Manor needs three detectives. If there are only one or two of you, just start it - the computer is the rest.
 
 If you're stuck, press **💡 Hint** on your phone, and the hard computer player shows you the move that it would make. There are
 only hints when you're playing alone with the computer.
@@ -84,6 +103,15 @@ again, and press **Continue** to go back to where you were, or **Start over** to
 When you finish the story, the next adventure is a new one.
 
 
+## Build a contraption
+
+The Contraption is a puzzle game for one player, or for up to four that work together. Choose how big a machine you want, and get
+each of its parts to work - gears, pipes, levers, mirrors, and a scale. Each part that works has a clue for the lock that starts the
+machine, and then you find out what it does. Every machine is made up on the spot, so there's always another one.
+
+It's saved as you play, too, for the player that picked the game. They can go on with it later, with anyone.
+
+
 ## Options
 
 ~~~
@@ -99,9 +127,9 @@ options:
   -v          show access logging
 ~~~
 
-The players' names, avatars, wins, and adventures are kept in the configuration file - `mobstiq.json` in the current directory, if
-there is one, or else in your home directory. Any other game that's being played is only kept in memory, so it's lost if mobstiq is
-stopped.
+The players' names, avatars, wins, and saved games, and whether the music is on, are kept in the configuration file -
+`mobstiq.json` in the current directory, if there is one, or else in your home directory. Any other game that's being played is
+only kept in memory, so it's lost if mobstiq is stopped.
 
 
 ## Is it fun?
@@ -113,14 +141,15 @@ is different:
 
 | Players | The beginner's fun | The expert's fun | Games that the beginner had fun in | Nights that the beginner won nothing |
 | ---: | ---: | ---: | ---: | ---: |
-| 2 | 65 | 81 | 61% | 0% |
-| 4 | 69 | 80 | 73% | 25% |
-| 6 | 68 | 77 | 77% | 35% |
-| 8 | 71 | 78 | 83% | 48% |
+| 2 | 64 | 82 | 58% | 3% |
+| 4 | 70 | 80 | 73% | 15% |
+| 6 | 67 | 77 | 72% | 53% |
+| 8 | 70 | 78 | 83% | 50% |
 
 So, on average, everyone has fun, but beginners have less of it. To help, the party, action, and puzzle games - except Bingo and
 Echo - give a bonus to players that haven't won in a while. The games to avoid when one of two players is much better are
-Dots & Boxes, Quick Draw, Tic Tac Toe, and Thumb Derby. Bots are only a stand-in for people - they can't tell if a joke is funny.
+Conquest, Dots & Boxes, Quick Draw, and Thumb Derby. Murder at the Manor is the least fun with six, since the best detective
+usually wins. Bots are only a stand-in for people - they can't tell if a joke is funny.
 
 To measure the games yourself, run `make fun`, or `make fun ARGS='-g chess'` for one game.
 

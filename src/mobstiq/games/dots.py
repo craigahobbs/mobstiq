@@ -39,6 +39,7 @@ class Dots(TurnGame):
             'The most boxes wins.'
         ]
     }
+    POINTS = ('box', 'boxes')
 
 
     def __init__(self, names, now, rand):
@@ -48,6 +49,9 @@ class Dots(TurnGame):
         self.edges = [None] * (2 * HORIZONTAL)
         self.boxes = [None] * (SIZE * SIZE)
         self.last = None
+
+        # Did the current player claim a box, so that they go again?
+        self.is_again = False
 
 
     def take_turn(self, move):
@@ -63,6 +67,7 @@ class Dots(TurnGame):
         for box in claimed:
             self.boxes[box] = self.turn
         self.scores[self.turn] += len(claimed)
+        self.is_again = bool(claimed)
         if None not in self.boxes:
             self.finish_scores()
         elif claimed:
@@ -70,6 +75,16 @@ class Dots(TurnGame):
         else:
             self.event('blip')
             self.turn = self.next_seat(self.turn)
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return 'Draw the last side of a box to claim it, and go again. The most boxes wins.'
+        if seat != self.turn:
+            return None
+        if self.is_again:
+            return 'That\'s yours! Go again.'
+        return 'Tap between two dots. The last side of a box claims it.'
 
 
     def view(self, seat):

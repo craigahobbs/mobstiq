@@ -13,6 +13,8 @@ answer) the bots get from the game itself.
 from collections import deque
 import copy
 
+from mobstiq.computers.conquest import choose as choose_conquest
+from mobstiq.computers.mystery import choose as choose_mystery
 from mobstiq.games.adventure import BESIDE, OBSTACLES
 from mobstiq.games.adventure_world import COLUMNS, MAPS, PLACES
 from mobstiq.games.chess import is_attacked, move_piece
@@ -200,9 +202,44 @@ def mancala(player, view, is_turn):
     return player.think(4, 8), {'pit': player.rand.choice(choices)}
 
 
+def backgammon(player, view, is_turn):
+    if not is_turn:
+        return None
+    if view['rolling']:
+        return player.think(0.8, 1.5), {'roll': True}
+
+    # Hit, make a point, and don't leave a checker alone
+    own, other = view['checkers'][player.seat], view['checkers'][1 - player.seat]
+    moves = {}
+    for source, targets in view['moves'].items():
+        for target in targets:
+            good = 1 if target == 0 else 2 * (other[25 - target] == 1) + 2 * (own[target] == 1) - (own[target] == 0)
+            moves[int(source), target] = good - 1.5 * (own[int(source)] == 2) + player.rand.gauss(0, 3 * (1 - player.skill))
+    source, target = max(moves, key=moves.get)
+    return player.think(2, 4), {'from': source, 'to': target}
+
+
 #
 # Table
 #
+
+
+def conquest(player, _, is_turn):
+    if not is_turn:
+        # An attack on the player's land is worth watching
+        return WATCH
+    game = player.game
+    level = min(2, int(3 * (player.skill + player.rand.uniform(-0.3, 0.3))))
+    return player.think(*((1.5, 3) if game.phase == 'attack' else (2, 5))), choose_conquest(game, player.seat, max(0, level), player.rand)
+
+
+def mystery(player, view, is_turn):
+    if not is_turn:
+        # Someone's question is a clue, too
+        return WATCH
+    level = 0 if player.skill < 0.3 else 1 if player.skill < 0.8 else 2
+    seconds = player.think(6, 14) if view['phase'] == 'ask' else player.think(2, 5)
+    return seconds, choose_mystery(player.game, player.seat, level, player.rand)
 
 
 def dots(player, view, is_turn):
@@ -300,7 +337,9 @@ def twenty48(player, view, unused_is_turn):
     return player.think(0.4, 0.9), {'slide': slides[slide]}
 
 
-def mines(player, view, unused_is_turn):
+def mines(player, view, is_turn):
+    if view['looking']:
+        return (player.think(3, 8), {'next': True}) if is_turn else None
     if view['resting']:
         return player.game.stuns[player.seat] - player.game.now, None
     cells = view['cells']
@@ -329,6 +368,8 @@ def mines(player, view, unused_is_turn):
 def word_race(player, view, is_turn):
     if not is_turn:
         return None
+    if view['word'] is not None:
+        return player.think(3, 8), {'next': True}
     words = WORDS
     if player.luck(0.6, 1):
         words = [
@@ -651,12 +692,51 @@ def echo(player, view, unused_is_turn):
     return player.think(0.4, 0.8), {'pad': right if is_right else (right + 1) % 4}
 
 
+def contraption(player, view, unused_is_turn):
+    if view['phase'] == 'workshop':
+        # Someone that's new to it starts small
+        return player.think(3, 6), {'size': min(3, int(4 * player.skill))}
+    if view['phase'] == 'done':
+        return player.think(4, 8), {'next': True}
+
+    # Everyone works on their own part, if there are enough of them
+    parts = [index for index, part in enumerate(view['parts']) if part['open']]
+    index = parts[player.seat % len(parts)]
+    part = player.game.parts[index]
+    if player.memory.get('part') != (len(view['shelf']), index):
+        # Figure it out
+        player.memory.update(part=(len(view['shelf']), index), goal=part.get_step())
+        return player.think(10, 30), None
+    if player.luck(0.6, 0.95):
+        return player.think(1.5, 5), {'part': index, **part.get_step()}
+    if player.luck(0.4, 0.1):
+        return player.think(4, 8), {'part': index, 'hint': True}
+
+    # Try something
+    tries = {
+        'gears': ('gear', 'gears'), 'pipes': ('pipe', 'pipes'), 'levers': ('lever', 'levers'), 'mirrors': ('mirror', 'mirrors'),
+        'scale': ('weight', 'weights'), 'lock': ('dial', 'dials')
+    }
+    name, many = tries[part.KIND]
+    move = {name: player.rand.randrange(len(part.view()[many]))}
+    if part.KIND == 'gears':
+        move['peg'] = player.rand.randrange(len(part.view()['pegs']))
+    elif part.KIND == 'scale':
+        move['hook'] = player.rand.randrange(len(part.view()['hooks']))
+    elif part.KIND == 'lock':
+        move['turn'] = 1
+    return player.think(1.5, 5), {'part': index, **move}
+
+
 BOTS = {
     'adventure': adventure,
+    'backgammon': backgammon,
     'battleship': battleship,
     'bingo': bingo,
     'checkers': checkers,
     'chess': chess,
+    'conquest': conquest,
+    'contraption': contraption,
     'crazyEights': crazy_eights,
     'derby': derby,
     'doodle': doodle,
@@ -671,6 +751,7 @@ BOTS = {
     'mancala': mancala,
     'memory': memory,
     'mines': mines,
+    'mystery': mystery,
     'quickDraw': quick_draw,
     'reversi': reversi,
     'snakes': snakes,

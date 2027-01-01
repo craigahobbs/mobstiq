@@ -46,6 +46,7 @@ class Reversi(TurnGame):
             'When no one can move, the most discs wins. The corners can never be flipped!'
         ]
     }
+    POINTS = ('disc', 'discs')
 
 
     def __init__(self, names, now, rand):
@@ -56,6 +57,9 @@ class Reversi(TurnGame):
         self.scores = [2, 2]
         self.last = None
         self.flipped = []
+
+        # Is it the same player's turn again, since the other can't move?
+        self.is_again = False
 
 
     def moves(self, seat):
@@ -74,13 +78,24 @@ class Reversi(TurnGame):
         self.flipped = flips
         self.scores = [self.cells.count(0), self.cells.count(1)]
         other = self.next_seat(self.turn)
-        if self.moves(other):
+        self.is_again = not self.moves(other)
+        if not self.is_again:
             self.turn = other
             self.event('drumTomHigh')
         elif self.moves(self.turn):
             self.event('warning', f'{self.names[other]} can\'t move. {self.names[self.turn]} goes again!')
         else:
             self.finish_scores()
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return 'Trap their discs between two of yours to flip them. The most discs wins.'
+        if seat != self.turn:
+            return 'You can\'t move, so you\'re skipped' if self.is_again else None
+        if self.is_again:
+            return f'{self.names[1 - seat]} can\'t move. Go again!'
+        return 'Tap a dot. Their discs between it and yours will flip.'
 
 
     def view(self, seat):

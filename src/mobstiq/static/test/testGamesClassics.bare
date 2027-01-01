@@ -3,6 +3,7 @@
 
 include <unittest.bare>
 include <unittestMock.bare>
+include '../games/backgammon.bare'
 include '../games/battleship.bare'
 include '../games/checkers.bare'
 include '../games/chess.bare'
@@ -11,6 +12,164 @@ include '../games/mancala.bare'
 include '../games/reversi.bare'
 include '../games/ticTacToe.bare'
 include 'testHelpers.bare'
+
+
+#
+# Backgammon
+#
+
+
+# Create a Backgammon view - the first player has rolled
+function testBackgammonView(members):
+    view = { \
+        'checkers': [testCounts({'0': 2, '3': 6, '13': 6, '25': 1}), testCounts({'0': 1, '6': 13, '25': 1})], \
+        'pips': [121, 103], \
+        'roller': 0, \
+        'dice': [[6, true], [4, false]], \
+        'last': [3], \
+        'rolling': false, \
+        'moves': {} \
+    }
+    return if(members != null, objectAssign(view, members), view)
+endfunction
+
+
+# Create the number of a player's checkers on each point
+function testCounts(values):
+    counts = arrayNewSize(26, 0)
+    for point in objectKeys(values):
+        arraySet(counts, numberParseInt(point), objectGet(values, point))
+    endfor
+    return counts
+endfunction
+
+
+function testBackgammonRender_main():
+    # The board, with the dice beside the player that rolled them
+    model = backgammonRender(testMain(testBackgammonView()))
+    unittestDeepEqual(testOutline(model), [ \
+        'div.backgammon-main', \
+        '  div.backgammon-side', \
+        '    span.avatar style=--p: #ff4d5e "🦊"', \
+        '    div.note "121 to go"', \
+        '    span.dice', \
+        '      div.die.dim', \
+        '        svg.pips viewBox=0 0 100 100', \
+        '          circle cx=25 cy=25 r=10', \
+        '          circle cx=75 cy=25 r=10', \
+        '          circle cx=25 cy=50 r=10', \
+        '          circle cx=75 cy=50 r=10', \
+        '          circle cx=25 cy=75 r=10', \
+        '          circle cx=75 cy=75 r=10', \
+        '      div.die', \
+        '        svg.pips viewBox=0 0 100 100', \
+        '          circle cx=25 cy=25 r=10', \
+        '          circle cx=75 cy=25 r=10', \
+        '          circle cx=25 cy=75 r=10', \
+        '          circle cx=75 cy=75 r=10', \
+        '  div.stage', \
+        '    svg.backgammon viewBox=0 0 600 440', \
+        '      rect.side x=6 y=6 width=248 height=428', \
+        '      rect.side x=292 y=6 width=248 height=428', \
+        '      rect.tray x=548 y=6 width=46 height=210', \
+        '      rect.tray x=548 y=224 width=46 height=210', \
+        '      rect.bar-off fill=#ff4d5e x=551 y=420 width=40 height=11', \
+        '      rect.bar-off fill=#ff4d5e x=551 y=407 width=40 height=11', \
+        '      rect.bar-off fill=#2f8dff x=551 y=9 width=40 height=11', \
+        '      polygon.spike.odd points=498 434 516 250 534 434', \
+        '      polygon.spike points=458 434 476 250 494 434', \
+        '      polygon.spike.odd points=418 434 436 250 454 434', \
+        '      circle.checker r=18 fill=#ff4d5e cx=436 cy=415', \
+        '      circle.checker r=18 fill=#ff4d5e cx=436 cy=377', \
+        '      circle.checker r=18 fill=#ff4d5e cx=436 cy=339', \
+        '      circle.checker r=18 fill=#ff4d5e cx=436 cy=301', \
+        '      circle.checker.last r=18 fill=#ff4d5e cx=436 cy=263', \
+        '      text.checker-count x=436 y=264 "6"', \
+        '      polygon.spike points=378 434 396 250 414 434', \
+        '      polygon.spike.odd points=338 434 356 250 374 434', \
+        '      polygon.spike points=298 434 316 250 334 434', \
+        '      polygon.spike.odd points=215 434 233 250 251 434', \
+        '      polygon.spike points=175 434 193 250 211 434', \
+        '      polygon.spike.odd points=135 434 153 250 171 434', \
+        '      polygon.spike points=95 434 113 250 131 434', \
+        '      polygon.spike.odd points=55 434 73 250 91 434', \
+        '      polygon.spike points=15 434 33 250 51 434', \
+        '      polygon.spike.odd points=15 6 33 190 51 6', \
+        '      circle.checker r=18 fill=#ff4d5e cx=33 cy=25', \
+        '      circle.checker r=18 fill=#ff4d5e cx=33 cy=63', \
+        '      circle.checker r=18 fill=#ff4d5e cx=33 cy=101', \
+        '      circle.checker r=18 fill=#ff4d5e cx=33 cy=139', \
+        '      circle.checker r=18 fill=#ff4d5e cx=33 cy=177', \
+        '      text.checker-count x=33 y=178 "6"', \
+        '      polygon.spike points=55 6 73 190 91 6', \
+        '      polygon.spike.odd points=95 6 113 190 131 6', \
+        '      polygon.spike points=135 6 153 190 171 6', \
+        '      polygon.spike.odd points=175 6 193 190 211 6', \
+        '      polygon.spike points=215 6 233 190 251 6', \
+        '      polygon.spike.odd points=298 6 316 190 334 6', \
+        '      circle.checker r=18 fill=#2f8dff cx=316 cy=25', \
+        '      circle.checker r=18 fill=#2f8dff cx=316 cy=63', \
+        '      circle.checker r=18 fill=#2f8dff cx=316 cy=101', \
+        '      circle.checker r=18 fill=#2f8dff cx=316 cy=139', \
+        '      circle.checker r=18 fill=#2f8dff cx=316 cy=177', \
+        '      text.checker-count x=316 y=178 "13"', \
+        '      polygon.spike points=338 6 356 190 374 6', \
+        '      polygon.spike.odd points=378 6 396 190 414 6', \
+        '      polygon.spike points=418 6 436 190 454 6', \
+        '      polygon.spike.odd points=458 6 476 190 494 6', \
+        '      polygon.spike points=498 6 516 190 534 6', \
+        '      circle.checker r=18 fill=#ff4d5e cx=273 cy=246', \
+        '      circle.checker r=18 fill=#2f8dff cx=273 cy=194', \
+        '  div.backgammon-side', \
+        '    span.avatar style=--p: #2f8dff "🐸"', \
+        '    div.note "103 to go"' \
+    ])
+
+    # No one's rolled yet
+    model = backgammonRender(testMain(testBackgammonView({'roller': null, 'dice': [], 'rolling': true})))
+    unittestEqual(testFind(model, 'dice'), null)
+endfunction
+unittestRunTest('testBackgammonRender_main')
+
+
+async function testBackgammonRender_phone():
+    # The checker on the bar is the only one that can move
+    view = testBackgammonView({'moves': {'25': [21, 19]}})
+    unittestDeepEqual(testUse(backgammonRender(testPhone(view))), [ \
+        'click => move {"from":25,"to":19}', \
+        'click => move {"from":25,"to":21}', \
+        'click => local selected null' \
+    ])
+
+    # Choose a checker, or put it back
+    view = testBackgammonView({'moves': {'13': [9], '3': [0]}})
+    unittestDeepEqual(testUse(backgammonRender(testPhone(view))), [ \
+        'click => local selected 3', \
+        'click => local selected 13' \
+    ])
+    model = backgammonRender(testPhone(view, {'local': {'selected': 3}, 'hint': {'from': 3, 'to': 0}}))
+    unittestDeepEqual(testUse(model), [ \
+        'click => move {"from":3,"to":0}', \
+        'click => local selected null', \
+        'click => local selected 13' \
+    ])
+    unittestDeepEqual( \
+        testOutline(testFind(model, 'advice')), \
+        ['rect.slot.target.advice x=224 y=551 width=210 height=40 @click'] \
+    )
+    unittestDeepEqual(testOutline(testFind(model, 'selected')), ['circle.checker.selected r=18 fill=#ff4d5e cx=263 cy=436'])
+endfunction
+unittestRunTest('testBackgammonRender_phone')
+
+
+async function testBackgammonRender_roll():
+    view = testBackgammonView({'rolling': true})
+    model = backgammonRender(testPhone(view, {'seat': 1, 'waiting': [1], 'hint': {'roll': true}}))
+    unittestDeepEqual(testOutline(testFind(model, 'big')), ['button.button.big.advice @click "🎲 Roll!"'])
+    unittestDeepEqual(testUse(model), ['🎲 Roll! => move {"roll":true}'])
+    unittestDeepEqual(testText(testFind(model, 'note')), ['You have 103 to go, and Ann has 121'])
+endfunction
+unittestRunTest('testBackgammonRender_roll')
 
 
 #

@@ -232,7 +232,7 @@ function testDoodleRender_reveal():
         '    polyline points=1 2 3 4 stroke=#1f2430' \
     ])
     view = {'phase': 'reveal', 'drawer': 1, 'guessing': false, 'letters': [3], 'last': null, 'gain': 0}
-    unittestDeepEqual(testOutline(doodleRender(testPhone(view, {'waiting': []}))), ['div.gain "No points"'])
+    unittestDeepEqual(testOutline(doodleRender(testPhone(view, {'waiting': []}))), ['div.gain "No points this time"'])
 endfunction
 unittestRunTest('testDoodleRender_reveal')
 
@@ -253,8 +253,7 @@ async function testFibsRender_write():
     unittestDeepEqual(testOutline(fibsRender(testMain(testFibsView({'phase': 'write'})))), [ \
         'div.quiz', \
         '  div.round "Fact 2 of 5"', \
-        '  div.question "A group of owls is a ____."', \
-        '  div.note "Fill in the blank with a fib that everyone will believe"' \
+        '  div.question "A group of owls is a ____."' \
     ])
 
     # Each fact has its own input
@@ -600,6 +599,6 @@ async function testTriviaRender():
     objectAssign(view, {'pick': 0, 'gain': 0, 'right': 1})
     model = triviaRender(testPhone(view, {'waiting': []}))
     unittestDeepEqual(testControls(model), [])
-    unittestDeepEqual(testText(testFind(model, 'gain')), ['No points'])
+    unittestDeepEqual(testText(testFind(model, 'gain')), ['No points this time'])
 endfunction
 unittestRunTest('testTriviaRender')

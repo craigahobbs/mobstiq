@@ -97,7 +97,10 @@ button:disabled {
     margin: 0 auto;
     --max-height: 66dvh;
 }
-.phone .stage.waiting:not(:has(.adventure)) {
+.phone .stage:has(.contraption) {
+    justify-content: flex-start;
+}
+.phone .stage.waiting:not(:has(.adventure, .contraption)) {
     animation: turn 0.5s ease-out;
 }
 .stages {
@@ -130,6 +133,9 @@ button:disabled {
 }
 .phone .logo {
     font-size: 3.6rem;
+}
+.lobby .logo {
+    font-size: min(5.5rem, 7.4vw);
 }
 .title {
     font-size: 2.4rem;
@@ -440,10 +446,11 @@ button.player:active {
     min-height: 0;
     overflow: hidden;
     padding: 0.4rem 0;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 0.7rem 0.5rem;
 }
 .main .tile-title {
-    font-size: 0.85rem;
+    font-size: min(0.77rem, 1.05vw);
 }
 .main .tile {
     animation: bob 4s ease-in-out infinite;
@@ -641,18 +648,56 @@ button.player:active {
 .bar-self .wins {
     margin-left: 0;
 }
+.phone:has(> .music) .bar {
+    padding-right: 3.2rem;
+}
 .bar-status {
     flex: 1;
     font-size: 1.25rem;
     font-weight: 800;
     text-align: center;
 }
-.bar-menu {
+.bar-menu, .music {
     width: 2.6rem;
     height: 2.6rem;
     border-radius: 0.9rem;
     background: var(--glass);
     font-size: 1.3rem;
+}
+.music {
+    position: absolute;
+    z-index: 3;
+}
+.main > .music {
+    right: 0.8rem;
+    bottom: 0.9rem;
+}
+.phone > .music {
+    top: max(0.6rem, env(safe-area-inset-top));
+    right: 0.8rem;
+}
+.music.off {
+    opacity: 0.6;
+}
+.music.off::after {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 0.1rem) 0.45rem;
+    border-radius: 0.1rem;
+    background: white;
+    transform: rotate(-45deg);
+}
+.prompt {
+    text-align: center;
+    text-wrap: balance;
+    opacity: 0.9;
+}
+.main > .prompt {
+    margin-top: -0.6rem;
+    font-size: 1.25rem;
+}
+.phone > .prompt {
+    line-height: 1.25;
 }
 .over {
     display: flex;
@@ -960,6 +1005,770 @@ button.pit {
     text-anchor: middle;
     dominant-baseline: middle;
 }
+.backgammon {
+    width: 100%;
+    max-height: var(--max-height);
+    border-radius: 0.8rem;
+    background: #4a2412;
+}
+.main .backgammon {
+    width: auto;
+    max-width: 100%;
+    height: 100%;
+    aspect-ratio: 600 / 440;
+}
+.phone .backgammon {
+    width: min(100%, var(--max-height) * 440 / 600);
+}
+.backgammon-main {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 1.5rem;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+}
+.backgammon-main .stage {
+    width: min(100cqw - 24rem, 100cqh * 600 / 440);
+    height: 100%;
+}
+.backgammon-side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    font-size: 1.6rem;
+    white-space: nowrap;
+}
+.backgammon-side .dice {
+    flex-wrap: wrap;
+    max-width: 8rem;
+    min-height: 7rem;
+}
+.backgammon .side {
+    fill: #1d6b4f;
+}
+.tray {
+    fill: rgb(0 0 0 / 0.35);
+}
+.spike {
+    fill: #f0dcb4;
+    opacity: 0.85;
+}
+.spike.odd {
+    fill: #b5532e;
+}
+.checker {
+    stroke: rgb(0 0 0 / 0.45);
+    stroke-width: 2;
+}
+.checker.can {
+    stroke: white;
+    stroke-width: 3;
+}
+.checker.last {
+    stroke: var(--gold);
+    stroke-width: 3;
+}
+.checker.selected {
+    stroke: var(--gold);
+    stroke-width: 6;
+}
+.checker-count {
+    fill: white;
+    font-size: 20px;
+    font-weight: 900;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+.bar-off {
+    stroke: rgb(0 0 0 / 0.45);
+}
+.slot {
+    fill: transparent;
+    cursor: pointer;
+}
+.slot.target {
+    fill: rgb(255 210 63 / 0.4);
+}
+.backgammon .slot.advice {
+    stroke: var(--gold);
+    stroke-width: 6;
+}
+.conquest-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    width: 100%;
+    height: 100%;
+}
+.conquest-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2rem;
+}
+.conquest-map {
+    max-width: 100%;
+    max-height: var(--max-height);
+}
+.main .conquest-map {
+    width: 100%;
+    height: 100%;
+}
+.phone .conquest-map {
+    width: 100%;
+}
+.land {
+    stroke: rgb(0 0 0 / 0.45);
+    stroke-width: 1.5;
+}
+.land.can {
+    cursor: pointer;
+}
+.realm {
+    fill: none;
+    stroke: white;
+    stroke-width: 3.5;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.land-mark {
+    fill: rgb(255 255 255 / 0.3);
+    stroke: var(--gold);
+    stroke-width: 4;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.land-mark.near {
+    fill: rgb(255 255 255 / 0.18);
+    stroke-dasharray: 5 5;
+}
+.troops, .troop-count, .realm-emoji, .chance {
+    pointer-events: none;
+}
+.troops {
+    fill: rgb(0 0 0 / 0.6);
+}
+.troop-count, .chance {
+    fill: white;
+    font-size: 19px;
+    font-weight: 900;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+.chance {
+    stroke: black;
+    stroke-width: 3px;
+    font-size: 15px;
+    paint-order: stroke;
+}
+.realm-emoji {
+    font-size: 17px;
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+.attack {
+    stroke: var(--gold);
+    stroke-width: 6;
+    stroke-dasharray: 3 8;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+.conquest-controls {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+}
+.conquest-troops {
+    padding: 0 0.4em;
+    border-radius: 1em;
+    background: var(--p);
+}
+.conquest-players, .conquest-battle {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.phone .conquest-battle {
+    align-items: center;
+}
+.conquest-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.conquest-row .dice {
+    font-size: 0.75em;
+}
+.conquest-lost {
+    color: var(--gold);
+    font-size: 1.4em;
+    font-weight: 900;
+}
+.conquest-income {
+    min-width: 2.6rem;
+    font-size: 1.4em;
+    font-weight: 900;
+}
+.conquest-realms {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+.phone .conquest-realms {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+}
+.conquest-realm {
+    padding: 0.3em 0.7em;
+    border-radius: 1em;
+    background: var(--glass);
+}
+.conquest-realm.ruled {
+    background: var(--p);
+}
+.conquest-bonus {
+    font-weight: 900;
+}
+.contraption {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    text-align: center;
+}
+.main .contraption {
+    gap: 2.5rem;
+}
+.contraption-main {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+    gap: 1.6rem;
+    width: 100%;
+    height: 100%;
+}
+.contraption-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.1rem;
+    text-align: center;
+}
+.panels {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 1rem;
+    min-height: 0;
+}
+.panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 0;
+    padding: 0.8rem;
+    border-radius: 1.2rem;
+    background: var(--shade);
+}
+.panel.works {
+    box-shadow: inset 0 0 0 0.25rem var(--good);
+}
+.panel.closed {
+    opacity: 0.55;
+}
+.panel-title {
+    display: flex;
+    justify-content: space-between;
+    font-size: 1.3rem;
+    font-weight: 800;
+}
+.panel > svg {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+}
+.contraption > svg {
+    display: block;
+    width: 100%;
+    max-height: 58dvh;
+}
+.contraption.done > svg {
+    max-height: 34dvh;
+}
+.contraption-goal {
+    font-size: 1.05rem;
+    line-height: 1.3;
+}
+.contraption-note {
+    color: var(--gold);
+}
+.contraption-help {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.6rem;
+    width: 100%;
+}
+.sizes {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    width: 100%;
+}
+.main .sizes {
+    flex-direction: row;
+    gap: 1.5rem;
+    font-size: 1.4rem;
+}
+.size {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 1rem;
+    border-radius: 1.1rem;
+    background: var(--glass);
+}
+.main .size {
+    flex-direction: column;
+    padding: 2rem 1rem;
+}
+.size-name {
+    font-size: 1.3em;
+    font-weight: 900;
+}
+.phone .size-stars {
+    margin-left: auto;
+}
+.shelf {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+}
+.shelf-row {
+    padding: 0.3rem 1rem 0.1rem;
+    border-bottom: 0.4rem solid #7a4a22;
+    font-size: 2.2rem;
+}
+.clue {
+    padding: 0.35rem 0.9rem;
+    border-radius: 0.6rem;
+    background: white;
+    color: var(--ink);
+    font-size: 1.4rem;
+    font-weight: 900;
+}
+.clue.missing {
+    background: var(--glass);
+    color: white;
+}
+.clues {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+}
+.phone .clues .clue {
+    font-size: 1.15rem;
+}
+.tabs {
+    display: flex;
+    gap: 0.4rem;
+    width: 100%;
+}
+.tab {
+    flex: 1;
+    padding: 0.5rem 0;
+    border-radius: 0.8rem;
+    background: var(--glass);
+    font-size: 1.4rem;
+}
+.tab.picked {
+    background: white;
+}
+.box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 5rem;
+    padding: 0.5rem;
+    border-radius: 1rem;
+    background: var(--shade);
+}
+.piece {
+    padding: 0.3rem;
+    border-radius: 0.8rem;
+}
+.piece > svg {
+    display: block;
+    width: calc(var(--size) * 0.65cqw);
+}
+.piece.picked {
+    background: var(--gold);
+}
+.piece.weight {
+    min-width: 3.2rem;
+    padding: 0.7rem;
+    background: #8fa3bf;
+    color: var(--ink);
+    font-size: 1.4rem;
+    font-weight: 900;
+}
+.piece.weight.picked {
+    background: var(--gold);
+}
+.contraption text, .panel text {
+    fill: white;
+    font-size: 6px;
+    font-weight: 900;
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
+}
+.gear {
+    fill: #a9b7cc;
+    stroke: var(--ink);
+    stroke-width: 0.4;
+}
+.gear.motor {
+    fill: var(--gold);
+}
+.gear.last {
+    fill: #ff8a3d;
+}
+.gear.last.right {
+    fill: var(--good);
+}
+.gear.last.wrong {
+    fill: var(--bad);
+}
+.gear.picked {
+    fill: white;
+}
+.jammed .gear {
+    fill: #c77;
+}
+.gear-hole {
+    fill: rgb(0 0 0 / 0.35);
+}
+.gear-mark {
+    font-size: 8px;
+}
+.turning {
+    animation: spin linear infinite;
+}
+.turning.back {
+    animation-direction: reverse;
+}
+.peg-room {
+    fill: transparent;
+}
+.peg-pin {
+    fill: rgb(255 255 255 / 0.55);
+}
+.peg.fit .peg-room {
+    fill: rgb(255 210 63 / 0.35);
+    stroke: var(--gold);
+    stroke-width: 0.6;
+}
+.part-cell {
+    fill: rgb(255 255 255 / 0.13);
+}
+.part-cell.stuck, .part-cell.bare {
+    fill: rgb(10 4 30 / 0.3);
+}
+.part-cell.wall {
+    fill: #7a4a22;
+}
+.pipe {
+    fill: none;
+    stroke: #8291ab;
+    stroke-width: 2.6;
+}
+.pipe.steam {
+    stroke: #ffe9b0;
+}
+.pipe.joint {
+    fill: #8291ab;
+    stroke: none;
+}
+.pipe.joint.steam {
+    fill: #ffe9b0;
+}
+.bolt-hole, .lever-slot {
+    fill: rgb(10 4 30 / 0.5);
+}
+.bolt-bar {
+    fill: var(--bad);
+}
+.bolt.open .bolt-bar {
+    fill: var(--good);
+}
+.lever {
+    fill: rgb(255 255 255 / 0.18);
+}
+.lever-knob {
+    fill: var(--gold);
+    stroke: var(--ink);
+    stroke-width: 0.5;
+}
+.contraption .lever-mark, .panel .lever-mark {
+    font-size: 4.4px;
+}
+.contraption .lever-mark.new, .panel .lever-mark.new {
+    fill: var(--gold);
+}
+.mirror {
+    fill: none;
+    stroke: #9fe8ff;
+    stroke-linecap: round;
+    stroke-width: 1.6;
+}
+.crystal {
+    fill: #5c6b8a;
+}
+.crystal.lit {
+    fill: #7dffce;
+}
+.ray {
+    fill: none;
+    opacity: 0.85;
+    stroke: #fff27a;
+    stroke-linejoin: round;
+    stroke-width: 0.9;
+    pointer-events: none;
+}
+.lamp {
+    fill: var(--gold);
+}
+.beam {
+    fill: none;
+    stroke: #d9a066;
+    stroke-linecap: round;
+    stroke-width: 2.4;
+}
+.beam.level {
+    stroke: var(--good);
+}
+.post {
+    fill: #7a4a22;
+}
+.pivot {
+    fill: var(--gold);
+}
+.string {
+    fill: none;
+    stroke: white;
+    stroke-width: 0.6;
+}
+.hook {
+    fill: transparent;
+}
+.hook.fit {
+    fill: rgb(255 210 63 / 0.3);
+}
+.weight-shape {
+    fill: #8fa3bf;
+}
+.weight-shape.picked {
+    fill: var(--gold);
+}
+.weight-fixed {
+    fill: #5a4a78;
+}
+.contraption .hook-mark, .panel .hook-mark {
+    font-size: 3.6px;
+    opacity: 0.8;
+}
+.dial {
+    fill: white;
+}
+.contraption .dial-digit, .panel .dial-digit {
+    fill: var(--ink);
+    font-size: 12px;
+}
+.contraption .dial-symbol, .panel .dial-symbol {
+    font-size: 9px;
+}
+.dial-button {
+    fill: rgb(255 255 255 / 0.22);
+}
+.dial-arrow {
+    fill: white;
+}
+.part-lock.closed {
+    opacity: 0.45;
+}
+.mystery-main {
+    display: grid;
+    grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr);
+    gap: 2rem;
+    width: 100%;
+    height: 100%;
+}
+.mystery-cards {
+    display: grid;
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 1rem;
+}
+.mystery-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0.8rem;
+}
+.mystery-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    border-radius: 1rem;
+    background: var(--glass);
+    text-align: center;
+}
+.mystery-card.public {
+    opacity: 0.35;
+}
+.mystery-card.bright {
+    background: var(--gold);
+    color: var(--ink);
+    animation: pop 0.4s;
+}
+.mystery-emoji {
+    font-size: min(4.2rem, 13cqh);
+}
+.mystery-name {
+    font-size: min(1.15rem, 4cqh);
+}
+.mystery-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.5rem;
+    font-size: 1.4rem;
+}
+.mystery-top {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.6rem;
+    border-radius: 1rem;
+    background: var(--ink);
+    text-align: center;
+}
+.mystery-question {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.mystery-question.big {
+    flex-direction: column;
+}
+.mystery-what, .mystery-answers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+}
+.mystery-asked {
+    padding: 0.2em 0.6em;
+    border-radius: 0.6em;
+    background: var(--glass);
+}
+.big .mystery-asked {
+    background: var(--gold);
+    color: var(--ink);
+}
+.mystery-answer {
+    display: flex;
+    align-items: center;
+    gap: 0.2em;
+    font-size: 1.2em;
+}
+.mystery-log {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    width: 100%;
+}
+.mystery-book {
+    width: 100%;
+}
+.book {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+.book-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(var(--columns), min(2.1rem, 9.6rem / var(--columns)));
+    gap: 0.2rem;
+}
+.book-row.head {
+    align-items: center;
+    margin-top: 0.4rem;
+}
+.book-kind {
+    font-size: 0.9rem;
+    opacity: 0.8;
+}
+.book-card {
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.5rem;
+    background: var(--glass);
+    overflow: hidden;
+    font-size: 0.95rem;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.book-card.found {
+    opacity: 0.45;
+    text-decoration: line-through;
+}
+.book-card.mine {
+    background: var(--shade);
+}
+.book-card.picked, .book-card.solved {
+    background: var(--gold);
+    color: var(--ink);
+    opacity: 1;
+}
+.book-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+}
+.book-mark.known1 {
+    opacity: 0.45;
+}
+.book-mark.known2 {
+    background: var(--good);
+    color: var(--ink);
+}
+.book-mark.guess {
+    background: var(--glass);
+    font-size: 0.8rem;
+}
 .board.memory {
     overflow: visible;
 }
@@ -1166,6 +1975,20 @@ button.card {
 .phone .liars-main {
     flex-direction: column;
     gap: 1rem;
+}
+.button .die {
+    display: inline-flex;
+    width: 1.6rem;
+    height: 1.6rem;
+    margin: -0.2rem 0 -0.2rem 0.2rem;
+    border-radius: 0.35rem;
+    box-shadow: 0 0 0 0.12rem rgb(0 0 0 / 0.25);
+    vertical-align: middle;
+}
+.main .bid > .note {
+    max-width: 14rem;
+    font-size: 1.4rem;
+    text-align: center;
 }
 .bid {
     display: flex;
@@ -2286,6 +3109,9 @@ button.pad:enabled:active, .pad.lit {
 }
 .flash {
     animation: flash 0.5s ease-in-out infinite alternate;
+}
+@keyframes spin {
+    100% { transform: rotate(360deg); }
 }
 @keyframes advice {
     100% { filter: brightness(1.45); }

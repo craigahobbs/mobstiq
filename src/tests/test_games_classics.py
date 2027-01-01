@@ -1,6 +1,9 @@
 # Licensed under the MIT License
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
+import unittest.mock
+
+from mobstiq.games.backgammon import BAR, OFF, Backgammon, legal_moves as backgammon_moves
 from mobstiq.games.battleship import Battleship
 from mobstiq.games.checkers import QUIET_MOVES, Checkers, legal_moves
 from mobstiq.games.chess import Chess
@@ -247,6 +250,126 @@ class TestCheckers(GameTestCase):
             game.play(number % 2, {'from': source, 'to': target})
         self.assertListEqual(game.winners, [0, 1])
         self.assertEqual(game.summary, 'No captures in a long time')
+
+
+class TestBackgammon(GameTestCase):
+
+    # Helper function to create a player's checkers - the number on each point
+    def place(self, points):
+        return [points.get(point, 0) for point in range(BAR + 1)]
+
+
+    # Helper function to create a game with both players' checkers, where the first player rolled the dice
+    def create_rolled(self, own, other, dice):
+        game = create_game(Backgammon, 2)
+        game.checkers = [self.place(own), self.place(other)]
+        game.roller = 0
+        game.dice, game.left_dice = dice, list(dice)
+        game.find_moves()
+        return game
+
+
+    def test_roll(self):
+        for seed in range(20):
+            game = create_game(Backgammon, 2, seed)
+            self.assertEqual(game.view(None)['rolling'], True)
+            self.assert_invalid(game, 0, {'from': 24, 'to': 23})
+            self.assert_invalid(game, 1, {'roll': True})
+            game.play(0, {'roll': True})
+
+            # The first roll isn't a double
+            view = game.view(0)
+            self.assertNotEqual(*(die for die, _ in view['dice']))
+            self.assertEqual(view['rolling'], False)
+            self.assertIn(24, map(int, view['moves']))
+            self.assertDictEqual(game.view(1)['moves'], {})
+            self.assertListEqual(view['pips'], [167, 167])
+            self.assert_invalid(game, 0, {'roll': True})
+
+
+    def test_double(self):
+        game = create_game(Backgammon, 2)
+        game.roller = 1
+        with unittest.mock.patch.object(game.rand, 'randint', return_value=3):
+            game.play(0, {'roll': True})
+        self.assertListEqual(game.dice, [3] * 4)
+        self.assertEqual(game.events[-1]['say'], 'Double threes!')
+        for source, target in ((24, 21), (24, 21), (13, 10)):
+            game.play(0, {'from': source, 'to': target})
+        view = game.view(0)
+        self.assertListEqual(view['dice'], [[3, False], [3, True], [3, True], [3, True]])
+        self.assertListEqual(view['last'], [21, 21, 10])
+        game.play(0, {'from': 13, 'to': 10})
+        self.assertListEqual(game.waiting(), [1])
+        self.assertEqual(game.view(1)['rolling'], True)
+        self.assertEqual(game.view(1)['roller'], 0)
+
+
+    def test_hit(self):
+        # The point is the other player's 25 - 20 = 5
+        game = self.create_rolled({24: 2, 6: 13}, {5: 1, 19: 2, 3: 12}, [4, 2])
+        self.assert_invalid(game, 0, {'from': 24, 'to': 21})
+        game.play(0, {'from': 24, 'to': 20})
+        self.assertEqual(game.checkers[1][BAR], 1)
+        self.assertEqual(game.checkers[1][5], 0)
+        self.assertEqual(game.events[-1]['sound'], 'hit')
+        game.play(0, {'from': 20, 'to': 18})
+
+        # The checker on the bar has to come in first
+        with unittest.mock.patch.object(game.rand, 'randint', side_effect=[1, 2]):
+            game.play(1, {'roll': True})
+        self.assertDictEqual(game.view(1)['moves'], {'25': [24, 23]})
+
+
+    def test_stuck(self):
+        # All of the other player's home points are blocked
+        game = self.create_rolled({BAR: 1, 6: 14}, {point: 2 for point in range(1, 7)} | {13: 3}, [3, 5])
+        self.assertDictEqual(game.moves, {})
+        self.assertEqual(game.events[-1]['say'], "P0 can't move!")
+        self.assertListEqual(game.waiting(), [1])
+
+
+    def test_most_dice(self):
+        # If only one of the dice can be used, it's the higher
+        own = self.place({24: 1, 0: 14})
+        self.assertDictEqual(backgammon_moves(own, self.place({12: 2, 0: 13}), [6, 5]), {24: {18: 6}})
+
+        # Both have to be used, if they can be
+        other = self.place({12: 2, 7: 2, 0: 11})
+        self.assertDictEqual(backgammon_moves(own, other, [6, 5]), {24: {19: 5}})
+
+        # A double - each checker can only move once
+        self.assertDictEqual(
+            backgammon_moves(self.place({13: 1, 12: 1, 11: 1, 0: 12}), self.place({18: 2, 19: 2, 20: 2, 0: 9}), [3] * 4),
+            {13: {10: 3}, 12: {9: 3}, 11: {8: 3}}
+        )
+
+
+    def test_off(self):
+        # They aren't all home
+        self.assertDictEqual(backgammon_moves(self.place({7: 1, 6: 14}), self.place({1: 15}), [6, 6]), {7: {1: 6}})
+
+        # A die that's too high moves the farthest one off
+        game = self.create_rolled({4: 1, 2: 1, OFF: 13}, {3: 1, OFF: 14}, [6, 5])
+        self.assertDictEqual(game.moves, {4: {OFF: 5}})
+        game.play(0, {'from': 4, 'to': OFF})
+        self.assertEqual(game.events[-1]['sound'], 'coin')
+        game.play(0, {'from': 2, 'to': OFF})
+        self.assertListEqual(game.winners, [0])
+        self.assertEqual(game.summary, 'P1 had 1 checker left')
+
+
+    def test_summary(self):
+        for other, summary in (
+                ({3: 2, OFF: 13}, 'P1 had 2 checkers left'),
+                ({3: 15}, "It's a gammon! P1 didn't get a single checker off."),
+                ({3: 14, 20: 1}, "It's a backgammon! P1 didn't get away in time."),
+                ({3: 14, BAR: 1}, "It's a backgammon! P1 didn't get away in time.")
+        ):
+            with self.subTest(summary=summary):
+                game = self.create_rolled({1: 1, OFF: 14}, other, [2, 1])
+                game.play(0, {'from': 1, 'to': OFF})
+                self.assertEqual(game.summary, summary)
 
 
 class TestBattleship(GameTestCase):

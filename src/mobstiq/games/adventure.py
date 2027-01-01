@@ -6,19 +6,10 @@ The Sun Thief - an adventure for one player. See adventure_world.py for its worl
 """
 
 from collections import deque
-import copy
 
 from ..game import Game, InvalidMove, move_int
 from .adventure_world import COLUMNS, ENDINGS, GOALS, ITEMS, MAPS, MONSTERS, PEOPLE, PLACES, ROWS, STARS, START
 
-
-# The version of a saved game - change it if the older ones can't be loaded, and they're forgotten
-SAVE_VERSION = 1
-
-# What's saved
-SAVED = (
-    'place', 'cell', 'rest', 'hp', 'max_hp', 'bag', 'used', 'beaten', 'seen', 'monsters', 'blocks', 'touched', 'talk', 'steps'
-)
 
 # The hearts that the player starts with, and those that a potion gives back
 START_HEARTS = 5
@@ -82,6 +73,10 @@ class Adventure(Game):
             "It's a big adventure, and it's saved for you as you go. Leave whenever you like, and come back to where you were."
         ]
     }
+    SAVE_VERSION = 1
+    SAVED = (
+        'place', 'cell', 'rest', 'hp', 'max_hp', 'bag', 'used', 'beaten', 'seen', 'monsters', 'blocks', 'touched', 'talk', 'steps'
+    )
     POLL = 120
     SCORED = False
 
@@ -136,13 +131,8 @@ class Adventure(Game):
     # Saving
     #
 
-    def save(self):
-        return {'version': SAVE_VERSION, **{name: copy.deepcopy(getattr(self, name)) for name in SAVED}}
-
-
     def load(self, save):
-        for name in SAVED:
-            setattr(self, name, copy.deepcopy(save[name]))
+        super().load(save)
         self.last_cell = self.cell
         self.events = []
         self.note = 'Welcome back!'
@@ -150,7 +140,7 @@ class Adventure(Game):
 
     @staticmethod
     def describe(save):
-        if save['version'] != SAVE_VERSION:
+        if save['version'] != Adventure.SAVE_VERSION:
             return None
         gems, stars = (save['bag'].get(name, 0) for name in ('gem', 'star'))
         return f'{PLACES[save["place"]].name} - {gems} of 3 gems, {stars} of {STARS} stars'
@@ -693,6 +683,12 @@ class Adventure(Game):
         """Can the player see a cell? The mine is dark."""
         columns, rows = cell % COLUMNS - self.cell % COLUMNS, cell // COLUMNS - self.cell // COLUMNS
         return PLACES[self.place].biome != 'mine' or columns * columns + rows * rows <= LANTERN
+
+
+    def prompt(self, seat):
+        if seat is None or self.steps or self.talk is not None:
+            return None
+        return 'Tap where to go, or use the arrows. Walk into people to talk.'
 
 
     def view(self, seat):

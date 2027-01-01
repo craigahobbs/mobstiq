@@ -49,7 +49,8 @@ function wordRaceRender(game):
     return [ \
         answer, \
         wordRaceBoard(guesses, typed), \
-        if(isGuessing, uiKeyboard(game, wordRaceLetters, onGuess, letters)) \
+        if(isGuessing, uiKeyboard(game, wordRaceLetters, onGuess, letters)), \
+        if(word != null, uiNext(game)) \
     ]
 endfunction
 

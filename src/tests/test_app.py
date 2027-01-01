@@ -10,7 +10,7 @@ import unittest.mock
 from schema_markdown import validate_type
 
 from mobstiq.app import MOBSTIQ_TYPES, Mobstiq
-from mobstiq.computers import THINK_SECONDS
+from mobstiq.computers import NEXT_SECONDS, THINK_SECONDS
 from mobstiq.games import GAMES
 from mobstiq.party import AWAY_SECONDS, HERE_SECONDS, SAVE_SECONDS
 
@@ -30,10 +30,13 @@ REQUEST_NAMES = [
     'gameState',
     'gameStop',
     'games/adventure.bare',
+    'games/backgammon.bare',
     'games/battleship.bare',
     'games/bingo.bare',
     'games/checkers.bare',
     'games/chess.bare',
+    'games/conquest.bare',
+    'games/contraption.bare',
     'games/crazyEights.bare',
     'games/derby.bare',
     'games/doodle.bare',
@@ -48,6 +51,7 @@ REQUEST_NAMES = [
     'games/mancala.bare',
     'games/memory.bare',
     'games/mines.bare',
+    'games/mystery.bare',
     'games/quickDraw.bare',
     'games/reversi.bare',
     'games/snakes.bare',
@@ -62,9 +66,44 @@ REQUEST_NAMES = [
     'mobstiq.bare',
     'mobstiq.css',
     'mobstiq.js',
+    'partyMusic',
     'play',
     'playerRegister',
     'playerUpdate',
+    'song.js',
+    'songs/adventure.md',
+    'songs/backgammon.md',
+    'songs/battleship.md',
+    'songs/bingo.md',
+    'songs/checkers.md',
+    'songs/chess.md',
+    'songs/conquest.md',
+    'songs/contraption.md',
+    'songs/crazyEights.md',
+    'songs/derby.md',
+    'songs/doodle.md',
+    'songs/dots.md',
+    'songs/fibs.md',
+    'songs/fourInARow.md',
+    'songs/gameover.md',
+    'songs/hiveMind.md',
+    'songs/hotPotato.md',
+    'songs/impostor.md',
+    'songs/liarsDice.md',
+    'songs/lobby.md',
+    'songs/mancala.md',
+    'songs/memory.md',
+    'songs/mines.md',
+    'songs/mystery.md',
+    'songs/quickDraw.md',
+    'songs/reversi.md',
+    'songs/snakes.md',
+    'songs/ticTacToe.md',
+    'songs/trivia.md',
+    'songs/twenty48.md',
+    'songs/winner.md',
+    'songs/wordRace.md',
+    'songs/yacht.md',
     'ui.bare'
 ]
 
@@ -111,13 +150,23 @@ class TestApp(unittest.TestCase):
     def test_statics(self):
         app = Mobstiq('missing.json')
         for path, content_type in (
-                ('/', 'text/html; charset=utf-8'), ('/mobstiq.css', 'text/css; charset=utf-8'), ('/games/chess.bare', None)
+                ('/', 'text/html; charset=utf-8'), ('/mobstiq.css', 'text/css; charset=utf-8'), ('/games/chess.bare', None),
+                ('/songs/chess.md', None), ('/picosong/lib/play.js', 'text/javascript; charset=utf-8')
         ):
             status, headers, content = app.request('GET', path)
             self.assertEqual(status, '200 OK')
             self.assertGreater(len(content), 0)
             if content_type is not None:
                 self.assertEqual(dict(headers)['Content-Type'], content_type)
+
+
+    def test_songs(self):
+        # Each game has a song, unless it's quiet
+        app = Mobstiq('missing.json')
+        for game_class in GAMES:
+            status, _, content = app.request('GET', f'/songs/{game_class.INFO["name"]}.md')
+            self.assertEqual(status, '404 Not Found' if game_class.INFO.get('quiet') else '200 OK')
+            self.assertEqual(content.startswith(b'# Song: '), not game_class.INFO.get('quiet'))
 
 
     def test_play(self):
@@ -209,21 +258,36 @@ class TestAPI(unittest.TestCase):
 
     def test_state(self):
         state = self.request('gameState')
-        self.assertDictEqual(state, {'now': 1000000, 'tag': state['tag'], 'state': {'players': []}})
+        self.assertDictEqual(state, {'now': 1000000, 'tag': state['tag'], 'state': {'players': [], 'music': True}})
 
         # The state is only returned if it's changed
         self.assertDictEqual(self.request('gameState', query=f'tag={state["tag"]}'), {'now': 1000000, 'tag': state['tag']})
         ann_id, = self.register('Ann')
         ann = {'name': 'Ann', 'avatar': '🦊', 'wins': 0, 'here': True}
-        self.assertDictEqual(self.request('gameState', query=f'tag={state["tag"]}')['state'], {'players': [ann]})
-        self.assertDictEqual(self.request('gameState', query=f'id={ann_id}')['state'], {'players': [ann], 'self': ann})
+        self.assertDictEqual(self.request('gameState', query=f'tag={state["tag"]}')['state'], {'players': [ann], 'music': True})
+        self.assertDictEqual(
+            self.request('gameState', query=f'id={ann_id}')['state'], {'players': [ann], 'music': True, 'self': ann}
+        )
 
         # A player that's not registered has no "self"
-        self.assertDictEqual(self.request('gameState', query='id=nobody')['state'], {'players': [ann]})
+        self.assertDictEqual(self.request('gameState', query='id=nobody')['state'], {'players': [ann], 'music': True})
 
         # A player whose phone stops asking isn't here
         self.now += HERE_SECONDS
-        self.assertDictEqual(self.request('gameState')['state'], {'players': []})
+        self.assertDictEqual(self.request('gameState')['state'], {'players': [], 'music': True})
+
+
+    def test_music(self):
+        # The main screen can turn the music off, and so can any phone. It stays off when mobstiq is restarted.
+        ann_id, = self.register('Ann')
+        self.assertEqual(self.request('partyMusic', {'music': False})['state']['music'], False)
+        self.assertEqual(self.request('gameState', query=f'id={ann_id}')['state']['music'], False)
+        self.app = Mobstiq(self.config_path)
+        self.assertEqual(self.request('gameState')['state']['music'], False)
+        state = self.post('partyMusic', ann_id, music=True)
+        self.assertEqual(state['music'], True)
+        self.assertEqual(state['self']['name'], 'Ann')
+        self.assertDictEqual(self.config(), {'Ann': 0})
 
 
     def test_register(self):
@@ -450,6 +514,44 @@ class TestAPI(unittest.TestCase):
         self.assertIsNone(self.app.party.party.thought)
 
 
+    def test_computer_fill(self):
+        # The computer plays the detectives that are missing
+        ann_id, bob_id = self.register('Ann', 'Bob')
+        self.post('gameSetup', ann_id, name='mystery')
+        game = self.post('gameStart', ann_id)['game']
+        self.assertEqual(game['phase'], 'play')
+        self.assertListEqual([player.get('computer') for player in game['players']], [None, 'medium', 'medium'])
+        self.post('gameStop', ann_id)
+
+        # They're like the one that was added
+        self.post('gameSetup', ann_id, name='mystery')
+        self.post('gameAddComputer', ann_id, level='hard')
+        game = self.post('gameStart', ann_id)['game']
+        self.assertListEqual([player.get('computer') for player in game['players']], [None, 'hard', 'hard'])
+        self.post('gameStop', ann_id)
+        self.post('gameSetup', ann_id, name='mystery')
+        self.post('gameAddPlayer', bob_id)
+        game = self.post('gameStart', ann_id)['game']
+        self.assertListEqual([player['name'] for player in game['players']], ['Ann', 'Bob', 'Computer'])
+
+
+    def test_computer_next(self):
+        # The computer player is quicker to make another move in the same turn
+        ann_id, = self.register('Ann')
+        self.post('gameSetup', ann_id, name='conquest')
+        self.post('gameAddComputer', ann_id, level='hard')
+        self.post('gameStart', ann_id)
+        party = self.app.party.party
+        party.game.turn = 1
+        self.request('gameState')
+        party.thought.thread.join()
+        self.assertGreaterEqual(party.thought.time, self.now + THINK_SECONDS[0])
+        self.now += THINK_SECONDS[1]
+        self.assertListEqual(self.request('gameState')['state']['game']['waiting'], [1])
+        self.assertLessEqual(party.thought.time, self.now + NEXT_SECONDS[1])
+        party.thought.thread.join()
+
+
     def test_computer_slow(self):
         # Nothing happens until the computer player has thought of its move
         ann_id, = self.register('Ann')
@@ -604,6 +706,42 @@ class TestAPI(unittest.TestCase):
         self.app.party.party.players[ann_id]['saves'] = {'adventure': {'version': 0, 'level': 7}}
         self.assertNotIn('saved', self.post('gameSetup', ann_id, name='adventure')['game'])
         self.assertEqual(self.post('gameStart', ann_id)['game']['view']['cell'], 65)
+
+
+    def test_saves_together(self):
+        # A game that's played together is saved for the player that set it up
+        ann_id, bob_id, cat_id = self.register('Ann', 'Bob', 'Cat')
+        self.start('contraption', ann_id, bob_id)
+        self.post('gameMove', bob_id, move={'size': 2})
+        self.assertNotIn('saves', self.app.party.party.players[bob_id])
+
+        # The others play on without a player that leaves. When everyone's left, the game is saved.
+        state = self.post('gameRemovePlayer', bob_id)
+        self.assertListEqual([player.get('gone', False) for player in state['game']['players']], [False, True])
+        self.assertNotIn('game', self.post('gameRemovePlayer', ann_id))
+        self.assertNotIn('saved', self.post('gameSetup', bob_id, name='contraption')['game'])
+        self.post('gameStop', bob_id)
+        self.assertEqual(self.post('gameSetup', ann_id, name='contraption')['game']['saved'], '0 of 10 stars, and a big machine to finish')
+
+        # Anyone can help the player finish it, and start over - without the players that left
+        self.post('gameAddPlayer', cat_id)
+        self.post('gameAddPlayer', bob_id)
+        self.assertEqual(self.post('gameStart', cat_id)['game']['view']['phase'], 'build')
+        self.post('gameRemovePlayer', bob_id)
+        state = self.post('gameStart', cat_id, fresh=True)
+        self.assertEqual(state['game']['view']['phase'], 'workshop')
+        self.assertListEqual([player['name'] for player in state['game']['players']], ['Ann', 'Cat'])
+
+        # Everyone wins, so it isn't a win for anyone
+        self.app.party.party.game.stars = 9
+        self.post('gameMove', cat_id, move={'size': 0})
+        game = self.app.party.party.game
+        for index, part in enumerate(game.parts):
+            while not part.is_solved():
+                state = self.post('gameMove', cat_id, move={'part': index, **part.get_step()})
+        self.assertListEqual(state['game']['winners'], [0, 1])
+        self.assertDictEqual(self.config(), {'Ann': 0, 'Bob': 0, 'Cat': 0})
+        self.assertDictEqual(self.app.party.party.players[ann_id]['saves'], {})
 
 
     def test_stop(self):

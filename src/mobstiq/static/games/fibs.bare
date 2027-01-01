@@ -18,7 +18,7 @@ function fibsRender(game):
     # Writing a fib?
     if phase == 'write':
         if !isPhone:
-            return uiDiv('quiz', [question, uiDiv('note', 'Fill in the blank with a fib that everyone will believe')])
+            return uiDiv('quiz', question)
         elif !isAnswering:
             return uiDiv('quiz', [question, uiDiv('note', if(objectGet(view, 'truth'), 'You know the truth! Shhh…', '🤞 Good one!'))])
         endif

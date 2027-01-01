@@ -106,7 +106,7 @@ class LiarsDice(TurnGame):
     def timeout(self):
         alive = self.alive()
         if len(alive) == 1:
-            self.finish(alive)
+            self.finish(alive, 'Everyone else is out of dice')
         else:
             self.roll()
             self.event('drumHihat')
@@ -118,13 +118,25 @@ class LiarsDice(TurnGame):
         self.dice[seat] = []
         alive = self.alive()
         if len(alive) <= 1:
-            self.finish(alive)
+            self.finish(alive, 'Everyone else is out of dice')
         elif self.call is not None:
             if self.starter == seat:
                 self.starter = self.next_seat(seat)
         elif seat in (self.turn, self.bidder):
             self.starter = self.next_seat(seat)
             self.roll()
+
+
+    def prompt(self, seat):
+        if self.call is not None:
+            return None
+        if seat is None:
+            return 'Is a bid a lie? Call it! Whoever\'s wrong loses a die, and the last player with dice wins.'
+        if seat != self.turn:
+            return 'Watch the bids. Does everyone have what they say?'
+        if self.bid is None:
+            return 'Say how many dice show a number - yours, and what you guess that the others have'
+        return f'Bid higher - or if you don\'t believe {self.names[self.bidder]}, call them a liar'
 
 
     def view(self, seat):

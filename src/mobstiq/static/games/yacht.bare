@@ -44,9 +44,10 @@ function yachtRender(game):
     endfor
     bonus = objectGet(view, 'bonus')
     arrayPush(categories, uiDiv('category scored', [uiSpan('category-name', 'Bonus'), uiSpan('points', if(bonus, bonus, '–'))]))
+    isOver = objectGet(game, 'winners') != null
     return [ \
-        uiDiv('dice', elems), \
-        uiButton('button big', if(dice, 'Roll again', 'Roll!'), if(isRolling && rolls, uiMove(game, {'roll': true}))), \
+        if(!isOver, uiDiv('dice', elems)), \
+        if(!isOver, uiButton('button big', if(dice, 'Roll again', 'Roll!'), if(isRolling && rolls, uiMove(game, {'roll': true})))), \
         uiDiv('categories', categories) \
     ]
 endfunction

@@ -1,0 +1,168 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Backgammon. The main screen's board is wide, and the phone's is the same board on its side, with the player's own home at the
+# bottom right. The player taps a checker, then where it goes.
+function backgammonRender(game):
+    view = objectGet(game, 'view')
+    pips = objectGet(view, 'pips')
+    roller = objectGet(view, 'roller')
+
+    # The dice of the last roll
+    dice = null
+    if roller != null:
+        elems = []
+        for die in objectGet(view, 'dice'):
+            arrayPush(elems, uiDie(arrayGet(die, 0), if(arrayGet(die, 1), 'dim', '')))
+        endfor
+        dice = uiSpan('dice', elems)
+    endif
+
+    # The main screen's dice are beside the player that rolled them
+    if !objectHas(game, 'seat'):
+        sides = []
+        for count, seat in pips:
+            arrayPush(sides, uiDiv('backgammon-side', [uiAvatar(game, seat), uiDiv('note', count + ' to go'), if(seat == roller, dice)]))
+        endfor
+        return uiDiv('backgammon-main', [arrayGet(sides, 0), uiDiv('stage', backgammonBoard(game)), arrayGet(sides, 1)])
+    endif
+
+    seat = objectGet(game, 'seat')
+    isRolling = uiIsWaiting(game) && objectGet(view, 'rolling')
+    return [ \
+        backgammonBoard(game), \
+        if(dice != null, uiPlayer(game, roller, '', dice)), \
+        if(isRolling, uiButton('button big' + uiAdvice(game, 'roll', true), '🎲 Roll!', uiMove(game, {'roll': true}))), \
+        uiDiv('note', 'You have ' + arrayGet(pips, seat) + ' to go, and ' + uiName(game, 1 - seat) + ' has ' + arrayGet(pips, 1 - seat)) \
+    ]
+endfunction
+
+
+# The board is 600 by 440. The points are 40 apart, and a checker is 38 wide.
+function backgammonBoard(game):
+    view = objectGet(game, 'view')
+    moves = objectGet(view, 'moves')
+    isPhone = objectHas(game, 'seat')
+    near = objectGet(game, 'seat', 0)
+    checkers = objectGet(view, 'checkers')
+    nearCheckers = arrayGet(checkers, near)
+    farCheckers = arrayGet(checkers, 1 - near)
+
+    # The checker that's tapped - or that has to move, if it's the only one that can
+    sources = objectKeys(moves)
+    selected = if(arrayLength(sources) == 1, numberParseInt(arrayGet(sources, 0)), uiLocal(game, 'selected'))
+    targets = objectGet(moves, '' + selected, [])
+
+    # Where the last checkers that moved are
+    last = []
+    for point in objectGet(view, 'last'):
+        arrayPush(last, if(objectGet(view, 'roller') == near, point, 25 - point))
+    endfor
+
+    # The points are numbered the way that the near player moves. Zero is off the board, and 25 is the bar.
+    shapes = [ \
+        backgammonRect(isPhone, 'side', 6, 6, 248, 428), \
+        backgammonRect(isPhone, 'side', 292, 6, 248, 428), \
+        backgammonRect(isPhone, 'tray', 548, 6, 46, 210), \
+        backgammonRect(isPhone, 'tray', 548, 224, 46, 210) \
+    ]
+    point = 0
+    while point <= 25:
+        isPoint = point > 0 && point < 25
+        isNear = point < 13 || point == 25
+        column = if(point < 13, point, 25 - point)
+        count = arrayGet(nearCheckers, point)
+        farCount = if(isPoint, arrayGet(farCheckers, 25 - point), 0)
+        left = if(point == 0, 551, if(point == 25, 253, if(column > 6, 253 - 40 * (column - 6), 536 - 40 * column)))
+        if isPoint:
+            color = if(point % 2, 'spike odd', 'spike')
+            tip = if(isNear, 250, 190)
+            edge = if(isNear, 434, 6)
+            corners = [[left + 2, edge], [left + 20, tip], [left + 38, edge]]
+            arrayPush(shapes, backgammonPolygon(isPhone, color, corners))
+        endif
+
+        # The checkers
+        isTarget = arrayIndexOf(targets, point) != -1
+        canMove = objectHas(moves, '' + point)
+        if point == 0:
+            backgammonTray(shapes, isPhone, near, count, true)
+            backgammonTray(shapes, isPhone, 1 - near, arrayGet(farCheckers, 0), false)
+        elif point == 25:
+            backgammonStack(shapes, isPhone, near, count, 273, 246, 1, if(selected == 25, ' selected', if(canMove, ' can', '')))
+            backgammonStack(shapes, isPhone, 1 - near, arrayGet(farCheckers, 25), 273, 194, -1, '')
+        else:
+            seat = if(count, near, 1 - near)
+            class = if(point == selected, ' selected', if(canMove, ' can', if(arrayIndexOf(last, point) != -1, ' last', '')))
+            backgammonStack(shapes, isPhone, seat, count + farCount, left + 20, if(isNear, 415, 25), if(isNear, -1, 1), class)
+        endif
+
+        # Where the player can tap, and where a hint says to
+        if isTarget:
+            onTap = uiMove(game, {'from': selected, 'to': point})
+        else:
+            onTap = if(canMove, uiSetLocal(game, 'selected', if(point == selected, null, point)))
+        endif
+        advice = uiAdvice(game, 'from', point) + uiAdvice(game, 'to', point)
+        if onTap || advice:
+            top = if(isNear, 224, 6)
+            class = 'slot' + if(isTarget, ' target', '') + advice
+            arrayPush(shapes, backgammonRect(isPhone, class, left, top, 40, 210, null, onTap))
+        endif
+        point = point + 1
+    endwhile
+    return if(isPhone, uiSvg('backgammon', 440, 600, shapes), uiSvg('backgammon', 600, 440, shapes))
+endfunction
+
+
+# Add a stack of checkers. There's room for five, and the top one has the number if there are more.
+function backgammonStack(shapes, isPhone, seat, count, x, y, step, class):
+    index = 0
+    while index < mathMin(count, 5):
+        isTop = index == mathMin(count, 5) - 1
+        checkerY = y + 38 * step * index
+        attr = {'class': 'checker' + if(isTop, class, ''), 'r': 18, 'fill': uiColor(seat)}
+        objectAssign(attr, {'cx': if(isPhone, checkerY, x), 'cy': if(isPhone, x, checkerY)})
+        arrayPush(shapes, uiShape('circle', attr))
+        if isTop && count > 5:
+            attr = {'class': 'checker-count', 'x': if(isPhone, checkerY, x), 'y': if(isPhone, x, checkerY) + 1}
+            arrayPush(shapes, uiShape('text', attr, count))
+        endif
+        index = index + 1
+    endwhile
+endfunction
+
+
+# Add a player's checkers that are off the board
+function backgammonTray(shapes, isPhone, seat, count, isNear):
+    index = 0
+    while index < count:
+        y = if(isNear, 420 - 13 * index, 9 + 13 * index)
+        arrayPush(shapes, backgammonRect(isPhone, 'bar-off', 551, y, 40, 11, uiColor(seat)))
+        index = index + 1
+    endwhile
+endfunction
+
+
+# The shapes are placed as they are on the main screen. The phone's board is on its side.
+function backgammonRect(isPhone, class, x, y, width, height, fill, onTap):
+    attr = {'class': class, 'fill': fill}
+    if isPhone:
+        objectAssign(attr, {'x': y, 'y': x, 'width': height, 'height': width})
+    else:
+        objectAssign(attr, {'x': x, 'y': y, 'width': width, 'height': height})
+    endif
+    return uiShape('rect', attr, null, onTap)
+endfunction
+
+
+function backgammonPolygon(isPhone, class, corners):
+    points = []
+    for corner in corners:
+        arrayPush(points, arrayJoin(if(isPhone, arrayReverse(corner), corner), ' '))
+    endfor
+    return uiShape('polygon', {'class': class, 'points': arrayJoin(points, ' ')})
+endfunction

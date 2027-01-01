@@ -9,10 +9,13 @@ include 'ui.bare'
 # The games - each has a render function, "<name>Render", that gets a game object (see ui.bare) and returns its elements, for the
 # main screen (the game has no "seat") or for a player's phone
 include 'games/adventure.bare'
+include 'games/backgammon.bare'
 include 'games/battleship.bare'
 include 'games/bingo.bare'
 include 'games/checkers.bare'
 include 'games/chess.bare'
+include 'games/conquest.bare'
+include 'games/contraption.bare'
 include 'games/crazyEights.bare'
 include 'games/derby.bare'
 include 'games/doodle.bare'
@@ -27,6 +30,7 @@ include 'games/liarsDice.bare'
 include 'games/mancala.bare'
 include 'games/memory.bare'
 include 'games/mines.bare'
+include 'games/mystery.bare'
 include 'games/quickDraw.bare'
 include 'games/reversi.bare'
 include 'games/snakes.bare'
@@ -145,6 +149,14 @@ function mobstiqUpdate(app, response):
     endif
 
     mobstiqRender(app)
+
+    # Without the functions that index.html adds to MarkdownUp (see song.js), there's no music
+    song = mobstiqSong(app)
+    songFn = systemGlobalGet(if(song != null, 'songPlay', 'songStop'))
+    if songFn != null:
+        songFn('songs/' + song + '.md')
+    endif
+
     game = objectGet(objectGet(app, 'state'), 'game')
     isPlay = game != null && objectGet(game, 'phase') == 'play'
     windowSetTimeout(systemPartial(mobstiqPoll, app), if(isPlay, objectGet(game, 'poll'), mobstiqPollPeriod))
@@ -197,6 +209,22 @@ function mobstiqUpdateGame(app, game, isFirst):
 endfunction
 
 
+# Get the name of the song to play, if any. Only the main screen has music.
+function mobstiqSong(app):
+    state = objectGet(app, 'state')
+    game = objectGet(state, 'game')
+    if objectGet(app, 'isPhone') || !objectGet(state, 'music') || objectGet(app, 'lost') >= mobstiqLostCount:
+        return null
+    elif game == null:
+        return 'lobby'
+    elif objectGet(game, 'phase') == 'over':
+        return if(objectGet(game, 'winners'), 'winner', 'gameover')
+    endif
+    name = objectGet(game, 'name')
+    return if(objectGet(objectGet(objectGet(app, 'infos'), name), 'quiet'), null, name)
+endfunction
+
+
 # Render the page, if it changed
 function mobstiqRender(app):
     rendered = mobstiqRenderKey(app)
@@ -227,7 +255,7 @@ function mobstiqRenderKey(app):
         for player in objectGet(game, 'players'):
             arrayPush(gone, objectGet(player, 'gone', false))
         endfor
-        state = [gameState, gone, uiIsWaiting({'moveFn': true, 'seat': objectGet(game, 'seat'), 'waiting': objectGet(game, 'waiting')})]
+        state = [gameState, gone, objectGet(state, 'music'), uiIsWaiting({'moveFn': true, 'seat': objectGet(game, 'seat'), 'waiting': objectGet(game, 'waiting')})]
     endif
 
     return jsonStringify([ \
@@ -279,6 +307,16 @@ async function mobstiqOnRequest(app, url, args):
     objectSet(app, 'page', null)
     body = objectAssign({'id': objectGet(app, 'playerID')}, args)
     mobstiqUpdate(app, systemFetch({'url': url, 'body': jsonStringify(body)}))
+endfunction
+
+
+# Turn the main screen's music on or off
+async function mobstiqOnMusic(app, music):
+    body = {'music': music}
+    if objectGet(app, 'playerID') != null:
+        objectSet(body, 'id', objectGet(app, 'playerID'))
+    endif
+    mobstiqUpdate(app, systemFetch({'url': 'partyMusic', 'body': jsonStringify(body)}))
 endfunction
 
 
@@ -353,9 +391,18 @@ function mobstiqMainScreen(app):
     color = if(game != null, objectGet(objectGet(objectGet(app, 'infos'), objectGet(game, 'name')), 'color'), '#7c3aed')
     return uiDiv('main', [ \
         elems, \
-        if(voiceReady(), null, mobstiqMainSound()), \
+        if(voiceReady(), mobstiqMusic(app), mobstiqMainSound()), \
         if(objectGet(app, 'lost') >= mobstiqLostCount, uiDiv('lost', '🔌 The party has stopped. Is mobstiq still running?')) \
     ], '--c: ' + color)
+endfunction
+
+
+# The button that turns the main screen's music on or off - it's on the main screen, and on every phone
+function mobstiqMusic(app):
+    music = objectGet(objectGet(app, 'state'), 'music')
+    button = uiButton('music' + if(music, '', ' off'), '♫', systemPartial(mobstiqOnMusic, app, !music))
+    objectSet(objectGet(button, 'attr'), 'title', if(music, 'Turn the music off', 'Turn the music on'))
+    return button
 endfunction
 
 
@@ -438,7 +485,7 @@ function mobstiqMainSetup(app, game):
     for player, seat in objectGet(game, 'players'):
         arrayPush(playerElems, uiPlayer(game, seat, 'pop', mobstiqPlayerNote(player)))
     endfor
-    isShort = arrayLength(playerElems) < objectGet(info, 'minPlayers')
+    isShort = arrayLength(playerElems) < objectGet(info, 'minPlayers') && !objectGet(info, 'fill')
     return uiDiv('lobby', [ \
         uiDiv('lobby-left', [ \
             uiDiv('huge bounce', objectGet(info, 'emoji')), \
@@ -471,7 +518,9 @@ function mobstiqNeeds(game):
     info = objectGet(game, 'info')
     count = arrayLength(objectGet(game, 'players'))
     needs = objectGet(info, 'minPlayers') - count
-    if needs > 0:
+    if needs > 0 && objectGet(info, 'fill'):
+        return 'Ready to start - the computer ' + if(needs == 1, 'is the other player', 'plays the other ' + needs)
+    elif needs > 0:
         return needs + ' more player' + if(needs == 1, '', 's') + ' needed'
     endif
     return if(count == objectGet(info, 'maxPlayers'), 'Ready to start!', 'Ready to start - or wait for more players')
@@ -503,10 +552,17 @@ function mobstiqMainGame(game):
     return [ \
         if(isOver, mobstiqResult(game), header), \
         uiTimer(game), \
+        mobstiqPrompt(game), \
         uiDiv('stage', mobstiqRenderGame(game)), \
         mobstiqScores(game), \
         if(isOver && objectGet(game, 'winners'), mobstiqConfetti()) \
     ]
+endfunction
+
+
+# What to do now, or what the game is about
+function mobstiqPrompt(game):
+    return if(objectHas(game, 'prompt'), uiDiv('prompt', objectGet(game, 'prompt')))
 endfunction
 
 
@@ -543,6 +599,8 @@ function mobstiqResult(game):
         title = if(winners, '🎉 Nice game, ' + uiName(game, 0) + '!', 'Game over!')
     elif !winners:
         title = 'Nobody wins!'
+    elif objectGet(objectGet(game, 'info'), 'together'):
+        title = '🎉 You did it!'
     elif arrayLength(winners) == count:
         title = "🤝 It's a tie!"
     else:
@@ -596,6 +654,7 @@ function mobstiqPhone(app):
     endif
     return uiDiv('phone', [ \
         elems, \
+        if(objectHas(state, 'self'), mobstiqMusic(app)), \
         if(objectGet(app, 'lost') >= mobstiqLostCount, uiDiv('lost', '🔌 Lost the party. Still looking…')) \
     ], '--c: ' + if(info != null, objectGet(info, 'color'), '#7c3aed'))
 endfunction
@@ -708,7 +767,7 @@ function mobstiqPhoneSetup(app, game):
     count = arrayLength(objectGet(game, 'players'))
     isFull = count >= objectGet(info, 'maxPlayers')
     if objectHas(game, 'seat'):
-        isReady = count >= objectGet(info, 'minPlayers')
+        isReady = count >= objectGet(info, 'minPlayers') || objectGet(info, 'fill')
         isSaved = objectHas(game, 'saved')
         start = if(isReady, if(isSaved, 'Continue', 'Start!'), mobstiqNeeds(game))
         buttons = [ \
@@ -749,7 +808,7 @@ function mobstiqPhoneFresh(app, info):
     return uiDiv('page center', [ \
         uiDiv('huge', objectGet(info, 'emoji')), \
         uiDiv('title', 'Start over?'), \
-        uiDiv('subtitle', 'Your adventure so far will be gone for good.'), \
+        uiDiv('subtitle', 'What\'s saved will be gone for good.'), \
         uiButton('button big danger', 'Yes, start over', systemPartial(mobstiqOnRequest, app, 'gameStart', {'fresh': true})), \
         uiButton('button plain', 'No, keep it', systemPartial(mobstiqOnPage, app, null, null)) \
     ])
@@ -846,6 +905,7 @@ function mobstiqPhoneGame(app, game):
         ]), \
         uiTimer(game), \
         buttons, \
+        mobstiqPrompt(game), \
         uiDiv('stage' + if(uiIsWaiting(game), ' waiting', ''), mobstiqRenderGame(game)), \
         if(isPlaying && !isOver, mobstiqPhoneHint(app, game)), \
         if(isOver || !isPlaying, mobstiqScores(game)) \

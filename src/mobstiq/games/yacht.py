@@ -55,6 +55,7 @@ class Yacht(Game):
         'rules': [
             f'Everyone rolls their own dice at the same time, up to {ROLLS} times each round. Tap the dice you want to keep.',
             'Then score them in one of your thirteen categories. Each can only be used once.',
+            'A full house is three of one number and two of another. A small straight is four numbers in a row, and a large one is five.',
             f'Score {BONUS_TOTAL} in ones through sixes for {BONUS} bonus points. The highest total wins.'
         ]
     }
@@ -118,7 +119,7 @@ class Yacht(Game):
         """Start the next round if everyone's done with this one"""
         if not self.waiting():
             if self.round == len(CATEGORIES):
-                self.finish_scores(f'The best score is {max(self.scores[seat] for seat in self.seats())}')
+                self.finish_scores()
             else:
                 self.round += 1
 
@@ -134,6 +135,18 @@ class Yacht(Game):
             return 'Waiting for the others…'
         rolls = ROLLS - self.rolls[seat]
         return f'{rolls} roll{"" if rolls == 1 else "s"} left' if rolls else 'Choose a category'
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return 'Score your dice in a different category each round. The highest total wins.'
+        if seat not in self.waiting():
+            return None
+        if not self.rolls[seat]:
+            return 'Roll the dice!'
+        if self.rolls[seat] < ROLLS:
+            return 'Tap the dice to keep, and roll the rest - or score them now'
+        return 'Tap where to score your dice. You can only use each one once.'
 
 
     def view(self, seat):

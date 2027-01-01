@@ -51,6 +51,7 @@ class Mancala(TurnGame):
             'The game ends when a player\'s pits are empty. The most stones wins.'
         ]
     }
+    POINTS = ('stone', 'stones')
 
 
     def __init__(self, names, now, rand):
@@ -60,21 +61,34 @@ class Mancala(TurnGame):
         self.pits = ([4] * 6 + [0]) * 2
         self.last = None
 
+        # Did the last stone land in the current player's store, so that they go again?
+        self.is_again = False
+
 
     def take_turn(self, move):
         pit = self.turn * 7 + move_int(move, 'pit', 6)
         if not self.pits[pit]:
             raise InvalidMove('The pit is empty')
         self.last = pit
-        self.pits, is_again, is_capture = sow_stones(self.pits, pit)
+        self.pits, self.is_again, is_capture = sow_stones(self.pits, pit)
         self.scores = [self.pits[6], self.pits[13]]
         if sum(self.scores) == 48:
             self.finish_scores()
-        elif is_again:
+        elif self.is_again:
             self.event('success', f'{self.names[self.turn]} goes again!')
         else:
             self.event('coin' if is_capture else 'drumTomLow')
             self.turn = self.next_seat(self.turn)
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return f'Get the most stones in your store. {self.names[0]} has the bottom row, and {self.names[1]} has the top.'
+        if seat != self.turn:
+            return None
+        if self.is_again:
+            return 'You ended in your store, so go again!'
+        return 'Tap one of your pits. Its stones go around, one in each pit.'
 
 
     def view(self, seat):

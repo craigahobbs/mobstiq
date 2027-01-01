@@ -115,6 +115,12 @@ class HiveMind(RoundGame):
         return MATCH_POINTS * matches * (LAST_MULTIPLE if self.round == ROUNDS else 1)
 
 
+    def prompt(self, seat):
+        if self.phase == 'ask':
+            return 'Pick what you think most people will pick - not what you like best!'
+        return f'It\'s {MATCH_POINTS} points for each other player that picked the same' if seat is None else None
+
+
     def view(self, seat):
         question, *choices = self.questions[self.round - 1]
         is_reveal = self.phase == 'reveal'

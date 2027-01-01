@@ -10,6 +10,7 @@ import importlib.resources
 import json
 import os
 import socket
+import tarfile
 import threading
 
 import chisel
@@ -49,6 +50,7 @@ class Mobstiq(chisel.Application):
         self.add_request(game_stop)
         self.add_request(get_game_list)
         self.add_request(get_service_url)
+        self.add_request(party_music)
         self.add_request(player_register)
         self.add_request(player_update)
 
@@ -62,9 +64,20 @@ class Mobstiq(chisel.Application):
         self.add_static('mobstiq.bare')
         self.add_static('mobstiq.css')
         self.add_static('mobstiq.js')
+        self.add_static('song.js')
         self.add_static('ui.bare')
         for game_class in GAMES:
             self.add_static(f'games/{game_class.INFO["name"]}.bare')
+
+        # The songs, and picosong, which plays them
+        for song in ('gameover', 'lobby', 'winner', *(game_class.INFO['name'] for game_class in GAMES if not game_class.INFO.get('quiet'))):
+            self.add_static(f'songs/{song}.md')
+        with importlib.resources.files('mobstiq.static').joinpath('picosong.tgz').open('rb') as tgz:
+            with tarfile.open(fileobj=tgz, mode='r:gz') as tar:
+                for member in tar.getmembers():
+                    if member.name.startswith('package/lib/'):
+                        name = member.name.replace('package', 'picosong', 1)
+                        self.add_request(chisel.StaticRequest(name, tar.extractfile(member).read(), doc_group='picosong Statics'))
 
 
     def add_static(self, filename, urls=(('GET', None),), doc_group='mobstiq Statics'):
@@ -72,7 +85,7 @@ class Mobstiq(chisel.Application):
             self.add_request(chisel.StaticRequest(filename, fh.read(), urls=urls, doc_group=doc_group))
 
 
-# The party context manager - it has the party's lock, and it saves the players in the configuration file if they changed
+# The party context manager - it has the party's lock, and it saves the players and the music in the configuration file if they changed
 class PartyManager:
     __slots__ = ('config_path', 'lock', 'party')
 
@@ -92,7 +105,7 @@ class PartyManager:
                 player.setdefault('avatar', '🙂')
                 player.setdefault('wins', 0)
             config = schema_markdown.validate_type(MOBSTIQ_TYPES, 'MobstiqConfig', config)
-        self.party = Party(config['players'])
+        self.party = Party(config['players'], config.get('music', True))
 
 
     @contextmanager
@@ -107,7 +120,7 @@ class PartyManager:
                     # Replace the file all at once, so that no one's saved game is lost if mobstiq is stopped part way through
                     new_path = f'{self.config_path}.new'
                     with open(new_path, 'w', encoding='utf-8') as fh_config:
-                        json.dump({'players': self.party.players}, fh_config, indent=4)
+                        json.dump({'players': self.party.players, 'music': self.party.music}, fh_config, indent=4)
                     os.replace(new_path, self.config_path)
 
 
@@ -129,6 +142,13 @@ def get_game_list(unused_ctx, unused_req):
 def game_state(ctx, req):
     with ctx.app.party() as party:
         return party.state(req.get('id'), req.get('tag'))
+
+
+@chisel.action(name='partyMusic', types=MOBSTIQ_TYPES)
+def party_music(ctx, req):
+    with ctx.app.party() as party:
+        party.set_music(req['music'])
+        return party.state(req.get('id'))
 
 
 @chisel.action(name='playerRegister', types=MOBSTIQ_TYPES)

@@ -295,6 +295,46 @@ endfunction
 unittestRunTest('testMobstiqUpdate')
 
 
+function testOnSong(action, url):
+    systemLog(action + if(action == 'play', ' ' + url, ''))
+endfunction
+
+
+function testMobstiqUpdate_song():
+    # The song plays until it's turned off - or not at all, without the functions to play it
+    systemGlobalSet('songPlay', systemPartial(testOnSong, 'play'))
+    systemGlobalSet('songStop', systemPartial(testOnSong, 'stop'))
+    app = testApp({'players': [], 'music': true})
+    testMockApp()
+    mobstiqUpdate(app, null)
+    unittestEqual(arrayIndexOf(testCalls(), 'systemLog ["play songs/lobby.md"]') != -1, true)
+    testMockApp()
+    mobstiqUpdate(app, testResponse('T2', 1200, {'players': [], 'music': false}))
+    unittestEqual(arrayIndexOf(testCalls(), 'systemLog ["stop"]') != -1, true)
+    systemGlobalSet('songPlay', null)
+    systemGlobalSet('songStop', null)
+endfunction
+unittestRunTest('testMobstiqUpdate_song')
+
+
+function testMobstiqSong():
+    lobby = {'players': [], 'music': true}
+    play = objectAssign(testState('play'), {'music': true})
+    unittestEqual(mobstiqSong(testApp(lobby)), 'lobby')
+    unittestEqual(mobstiqSong(testApp(play)), 'ticTacToe')
+    unittestEqual(mobstiqSong(testApp(objectAssign(testState('setup'), {'music': true}))), 'ticTacToe')
+    unittestEqual(mobstiqSong(testApp(objectAssign(testState('over', {'winners': [1]}), {'music': true}))), 'winner')
+    unittestEqual(mobstiqSong(testApp(objectAssign(testState('over', {'winners': []}), {'music': true}))), 'gameover')
+
+    # A game that's played by ear, a phone, a party that's lost, and when the music is off
+    unittestEqual(mobstiqSong(testApp(play, {'infos': {'ticTacToe': {'quiet': true}}})), null)
+    unittestEqual(mobstiqSong(testPhoneApp(play)), null)
+    unittestEqual(mobstiqSong(testApp(lobby, {'lost': mobstiqLostCount})), null)
+    unittestEqual(mobstiqSong(testApp({'players': [], 'music': false})), null)
+endfunction
+unittestRunTest('testMobstiqSong')
+
+
 function testMobstiqUpdateGame():
     # Another game
     app = testPhoneApp({}, {'gameID': 1, 'local': {'selected': 1}, 'page': 'menu', 'eventID': 7, 'isWaiting': true})
@@ -501,6 +541,20 @@ endfunction
 unittestRunTest('testMobstiqOnLocal')
 
 
+async function testMobstiqMusic():
+    # The main screen's button
+    app = testApp({'players': [], 'music': true})
+    button = mobstiqMusic(app)
+    unittestDeepEqual(testOutline(button), ['button.music title=Turn the music off @click "♫"'])
+    testMockApp({'systemFetch': {'partyMusic': testResponse('T2', 1200, {'players': [], 'music': false})}})
+    onClick = objectGet(objectGet(button, 'callback'), 'click')
+    onClick()
+    unittestDeepEqual(arrayGet(unittestMockEnd(), 0), ['systemFetch', [{'url': 'partyMusic', 'body': '{"music":false}'}]])
+    unittestDeepEqual(testOutline(mobstiqMusic(app)), ['button.music.off title=Turn the music on @click "♫"'])
+endfunction
+unittestRunTest('testMobstiqMusic')
+
+
 async function testMobstiqOnRegister():
     # A new player
     app = testPhoneApp({'players': []}, {'playerID': null})
@@ -658,7 +712,8 @@ function testMobstiqMainScreen_setup():
         '          span.wins "🏆 2"', \
         '        div.player.pop style=--p: #2f8dff', \
         '          span.avatar style=--p: #2f8dff "🐸"', \
-        '          span.player-name "Bob"' \
+        '          span.player-name "Bob"', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
 
     # Someone that's on their own can play the computer
@@ -676,6 +731,12 @@ function testMobstiqNeeds():
     unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2]}), '1 more player needed')
     unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2, 3]}), 'Ready to start - or wait for more players')
     unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2, 3, 4]}), 'Ready to start!')
+
+    # The computer can be the players that a game still needs
+    info = {'minPlayers': 3, 'maxPlayers': 4, 'fill': true}
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1]}), 'Ready to start - the computer plays the other 2')
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2]}), 'Ready to start - the computer is the other player')
+    unittestEqual(mobstiqNeeds({'info': info, 'players': [1, 2, 3]}), 'Ready to start - or wait for more players')
 endfunction
 unittestRunTest('testMobstiqNeeds')
 
@@ -715,10 +776,23 @@ function testMobstiqMainScreen_play():
         '      span.avatar style=--p: #2f8dff "🐸"', \
         '      span.player-name "Bob"', \
         '      span.points "0"', \
-        '      span.bonus "🐶 +15%"' \
+        '      span.bonus "🐶 +15%"', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
 endfunction
 unittestRunTest('testMobstiqMainScreen_play')
+
+
+function testMobstiqPrompt():
+    unittestDeepEqual(mobstiqPrompt({}), null)
+    unittestDeepEqual(testOutline(mobstiqPrompt({'prompt': 'Get three in a row'})), ['div.prompt "Get three in a row"'])
+    for app in [testApp(testState('play', {'prompt': 'Tap'})), testPhoneApp(testState('play', {'prompt': 'Tap', 'seat': 0}))]:
+        testMockApp()
+        mobstiqRender(app)
+        unittestEqual(arrayIndexOf(testRendered(), '  div.prompt "Tap"') != -1, true)
+    endfor
+endfunction
+unittestRunTest('testMobstiqPrompt')
 
 
 function testMobstiqMainScreen_over():
@@ -748,7 +822,7 @@ function testMobstiqMainScreen_over():
         '    div.confetti-piece style=--p: #b465ff; left: 48%; animation-delay: -1.2s; animation-duration: 4.6s', \
         '    div.confetti-piece style=--p: #ff8a3d; left: 85%; animation-delay: -2.5s; animation-duration: 3.5s' \
     ])
-    unittestEqual(arrayLength(outline), 25 + 80)
+    unittestEqual(arrayLength(outline), 26 + 80)
 
     # There's no confetti if there's no winner
     outline = testMainOutline(testApp(testState('over', {'waiting': [], 'winners': [], 'summary': null})))
@@ -780,11 +854,14 @@ unittestRunTest('testMobstiqScores')
 
 
 function testMobstiqResult():
+    info = {}
     two = [{'name': 'Ann'}, {'name': 'Bob'}]
     three = [{'name': 'Ann'}, {'name': 'Bob'}, {'name': 'Cat'}]
-    unittestDeepEqual(testText(mobstiqResult({'players': two, 'winners': [1], 'summary': '3 - 1'})), ['🏆 Bob wins!', '3 - 1'])
-    unittestDeepEqual(testText(mobstiqResult({'players': three, 'winners': [0, 2]})), ['🏆 Ann & Cat win!'])
-    unittestDeepEqual(testText(mobstiqResult({'players': two, 'winners': [0, 1]})), ["🤝 It's a tie!"])
+    unittestDeepEqual(testText(mobstiqResult({'info': info, 'players': two, 'winners': [1], 'summary': '3 - 1'})), ['🏆 Bob wins!', '3 - 1'])
+    unittestDeepEqual(testText(mobstiqResult({'info': info, 'players': three, 'winners': [0, 2]})), ['🏆 Ann & Cat win!'])
+    unittestDeepEqual(testText(mobstiqResult({'info': info, 'players': two, 'winners': [0, 1]})), ["🤝 It's a tie!"])
+    together = {'together': true}
+    unittestDeepEqual(testText(mobstiqResult({'info': together, 'players': two, 'winners': [0, 1]})), ['🎉 You did it!'])
     unittestDeepEqual(testText(mobstiqResult({'players': two, 'winners': []})), ['Nobody wins!'])
 
     # A game for one
@@ -917,7 +994,7 @@ async function testMobstiqPhone_profile():
     unittestEqual(arrayIndexOf(outline, '      button.avatar-choice @click "🦊"') != -1, true)
     data = {'documentInputValue': {'name': 'Ann'}}
     uses = testUsePage(testAppProfile, data)
-    unittestEqual(arrayLength(uses), 39)
+    unittestEqual(arrayLength(uses), 40)
     unittestDeepEqual([arrayGet(uses, 0), arrayGet(uses, 1), arrayGet(uses, 37), arrayGet(uses, 38)], [ \
         'keyup => playerUpdate {"avatar":"🐶","id":"ID1","name":"Ann"}, page null', \
         '😀 => page profile', \
@@ -970,12 +1047,14 @@ async function testMobstiqPhone_home():
         '      button.tile style=--c: #ec4899 @click', \
         '        span.tile-emoji "⭕"', \
         '        span.tile-title "Tic Tac Toe"', \
-        '        span.tile-players "1-2 players"' \
+        '        span.tile-players "1-2 players"', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
     unittestDeepEqual(testUsePage(testAppHome), [ \
         '🦊 Ann 🏆 2 => page profile', \
         '💣 Minefield 1-8 players => page info', \
-        '⭕ Tic Tac Toe 1-2 players => page info' \
+        '⭕ Tic Tac Toe 1-2 players => page info', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
 
     # The bar only has room for some of the players
@@ -998,11 +1077,13 @@ async function testMobstiqPhone_info():
         '      li "Dig up the field."', \
         '      li "Flag the mines."', \
         '    button.button.big @click "Let\'s play!"', \
-        '    button.button.plain @click "Back"' \
+        '    button.button.plain @click "Back"', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
     unittestDeepEqual(testUsePage(testAppInfo), [ \
         'Let\'s play! => gameSetup {"id":"ID1","name":"mines"}, page null', \
-        'Back => page null' \
+        'Back => page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page info' \
     ])
 endfunction
 unittestRunTest('testMobstiqPhone_info')
@@ -1027,17 +1108,20 @@ async function testMobstiqPhone_setup():
         '    button.button.big @click "Start!"', \
         '    button.button.plain @click "Leave"', \
         '    ul.rules', \
-        '      li "Get three in a row."' \
+        '      li "Get three in a row."', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
     unittestDeepEqual(testUsePage(testAppSetup), [ \
         'Start! => gameStart {"id":"ID1"}, page null', \
-        'Leave => gameRemovePlayer {"id":"ID1"}, page null' \
+        'Leave => gameRemovePlayer {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
 
     # Someone that isn't
     unittestDeepEqual(testUsePage(testAppSetupOther), [ \
         'Join! => gameAddPlayer {"id":"ID1"}, page null', \
-        'Play something else => gameStop {"id":"ID1"}, page null' \
+        'Play something else => gameStop {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
     unittestDeepEqual(testText(testFind(mobstiqPhone(testPhoneApp(testState('setup'))), 'big')), ['The game is full'])
 
@@ -1055,7 +1139,8 @@ async function testMobstiqPhone_setup():
         'Easy => gameAddComputer {"id":"ID1","level":"easy"}, page null', \
         'Medium => gameAddComputer {"id":"ID1","level":"medium"}, page null', \
         'Hard => gameAddComputer {"id":"ID1","level":"hard"}, page null', \
-        'Cancel => gameRemovePlayer {"id":"ID1"}, page null' \
+        'Cancel => gameRemovePlayer {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
 
     # A computer player can be removed
@@ -1073,7 +1158,8 @@ async function testMobstiqPhone_setup():
     unittestDeepEqual(testUsePage(testAppSetupComputer), [ \
         'Remove => gameRemovePlayer {"id":"ID1","seat":1}, page null', \
         'Start! => gameStart {"id":"ID1"}, page null', \
-        'Leave => gameRemovePlayer {"id":"ID1"}, page null' \
+        'Leave => gameRemovePlayer {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
 endfunction
 unittestRunTest('testMobstiqPhone_setup')
@@ -1093,7 +1179,8 @@ async function testMobstiqPhone_saved():
     unittestDeepEqual(testUsePage(saved), [ \
         'Continue => gameStart {"id":"ID1"}, page null', \
         'Start over => page fresh', \
-        'Cancel => gameRemovePlayer {"id":"ID1"}, page null' \
+        'Cancel => gameRemovePlayer {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
 
     # Are they sure?
@@ -1103,24 +1190,28 @@ async function testMobstiqPhone_saved():
         '  div.page.center', \
         '    div.huge "🐉"', \
         '    div.title "Start over?"', \
-        '    div.subtitle "Your adventure so far will be gone for good."', \
+        '    div.subtitle "What\'s saved will be gone for good."', \
         '    button.button.big.danger @click "Yes, start over"', \
-        '    button.button.plain @click "No, keep it"' \
+        '    button.button.plain @click "No, keep it"', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
     unittestDeepEqual(testUsePage(sure), [ \
         'Yes, start over => gameStart {"fresh":true,"id":"ID1"}, page null', \
-        'No, keep it => page null' \
+        'No, keep it => page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page fresh' \
     ])
 
     # It's also in the menu, if the player is in the game
     unittestDeepEqual(testUsePage(systemPartial(testAppSaves, 'play', {'seat': 0}, 'menu')), [ \
         'Back to the game => page null', \
         '💾 Save and leave => gameRemovePlayer {"id":"ID1"}, page null', \
-        'Start over => page fresh' \
+        'Start over => page fresh', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page menu' \
     ])
     unittestDeepEqual(testUsePage(systemPartial(testAppSaves, 'play', {}, 'menu')), [ \
         'Back to the game => page null', \
-        'End the game for everyone => gameStop {"id":"ID1"}, page null' \
+        'End the game for everyone => gameStop {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page menu' \
     ])
 
     # The main screen shows it, too
@@ -1169,18 +1260,21 @@ async function testMobstiqPhone_menu():
         '        span.note "left"', \
         '    button.button.big @click "Back to the game"', \
         '    button.button.plain @click "Leave the game"', \
-        '    button.button.plain @click "End the game for everyone"' \
+        '    button.button.plain @click "End the game for everyone"', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
     unittestDeepEqual(testUsePage(testAppAway), [ \
         'Remove => gameRemovePlayer {"id":"ID1","seat":1}, page null', \
         'Back to the game => page null', \
         'Leave the game => gameRemovePlayer {"id":"ID1"}, page null', \
-        'End the game for everyone => gameStop {"id":"ID1"}, page null' \
+        'End the game for everyone => gameStop {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page menu' \
     ])
     unittestDeepEqual(testUsePage(testAppMenu), [ \
         'Back to the game => page null', \
         'Leave the game => gameRemovePlayer {"id":"ID1"}, page null', \
-        'End the game for everyone => gameStop {"id":"ID1"}, page null' \
+        'End the game for everyone => gameStop {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page menu' \
     ])
 endfunction
 unittestRunTest('testMobstiqPhone_menu')
@@ -1203,10 +1297,11 @@ async function testMobstiqPhone_play():
         '      button.cell.mark @click', \
         '      button.cell.mark @click', \
         '      button.cell.mark @click', \
-        '      button.cell.mark @click' \
+        '      button.cell.mark @click', \
+        '  button.music.off title=Turn the music on @click "♫"' \
     ])
     uses = testUsePage(testAppPlay)
-    unittestEqual(arrayLength(uses), 8)
+    unittestEqual(arrayLength(uses), 9)
     unittestDeepEqual(arraySlice(uses, 0, 2), [ \
         '☰ => page menu', \
         'click => gameMove {"id":"ID1","move":{"cell":2}}, page null' \
@@ -1257,7 +1352,7 @@ async function testMobstiqPhone_hint():
 
     # The button asks for a hint
     uses = testUsePage(testAppHint)
-    unittestEqual(arrayGet(uses, arrayLength(uses) - 1), '💡 Hint => gameHint {"id":"ID1"}, page null')
+    unittestEqual(arrayGet(uses, arrayLength(uses) - 2), '💡 Hint => gameHint {"id":"ID1"}, page null')
 endfunction
 unittestRunTest('testMobstiqPhone_hint')
 
@@ -1281,7 +1376,8 @@ async function testMobstiqPhone_over():
     ])
     unittestDeepEqual(testUsePage(testAppOver), [ \
         'Play again => gameAgain {"id":"ID1"}, page null', \
-        'New game => gameStop {"id":"ID1"}, page null' \
+        'New game => gameStop {"id":"ID1"}, page null', \
+        '♫ => partyMusic {"id":"ID1","music":true}, page null' \
     ])
 endfunction
 unittestRunTest('testMobstiqPhone_over')

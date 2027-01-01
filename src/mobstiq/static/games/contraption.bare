@@ -1,0 +1,627 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# The kinds of parts - each has a function that draws it, "contraption<Name>", that gets the game object, the part's index, and the part
+contraptionKinds = { \
+    'gears': { \
+        'emoji': '⚙️', \
+        'title': 'Gears', \
+        'goal': 'Put gears on the pegs, so that the gold gear turns the last one the way that its arrow points.', \
+        'draw': 'contraptionGears' \
+    }, \
+    'pipes': { \
+        'emoji': '♨️', \
+        'title': 'Pipes', \
+        'goal': 'Tap the pipes to turn them, until there\'s steam in every one.', \
+        'draw': 'contraptionPipes' \
+    }, \
+    'levers': { \
+        'emoji': '🎚️', \
+        'title': 'Levers', \
+        'goal': 'Open every bolt. Each lever moves some of them - pull it to find out which. Pull it again to undo it.', \
+        'draw': 'contraptionLevers' \
+    }, \
+    'mirrors': { \
+        'emoji': '🔦', \
+        'title': 'Mirrors', \
+        'goal': 'Tap the mirrors to turn them, until the light goes through every crystal.', \
+        'draw': 'contraptionMirrors' \
+    }, \
+    'scale': { \
+        'emoji': '⚖️', \
+        'title': 'Scale', \
+        'goal': 'Hang all of the weights, so that the beam is level. The further out a weight is, the harder it pulls.', \
+        'draw': 'contraptionScale' \
+    }, \
+    'lock': { \
+        'emoji': '🔒', \
+        'title': 'Lock', \
+        'goal': 'Set the dials to start the machine. The clues tell you how.', \
+        'draw': 'contraptionLock' \
+    } \
+}
+
+
+# Render The Contraption. The main screen has the whole machine, and a phone has one of its parts at a time.
+function contraptionRender(game):
+    view = objectGet(game, 'view')
+    phase = objectGet(view, 'phase')
+    isPhone = objectHas(game, 'seat')
+    if phase == 'workshop':
+        return contraptionWorkshop(game, isPhone)
+    elif isPhone:
+        return uiDiv('contraption' + if(phase == 'done', ' done', ''), contraptionPhone(game, phase == 'done'))
+    endif
+
+    # The main screen
+    panels = []
+    clues = []
+    for part, index in objectGet(view, 'parts'):
+        works = objectGet(part, 'works')
+        worker = objectGet(part, 'worker')
+        arrayPush(panels, uiDiv('panel' + if(works, ' works', if(objectGet(part, 'open'), '', ' closed')), [ \
+            uiDiv('panel-title', [contraptionTitle(part), if(worker != null, uiAvatar(game, worker, 'small'))]), \
+            contraptionDraw(game, index, part) \
+        ]))
+        if objectGet(part, 'clue') != null:
+            arrayPush(clues, uiDiv('clue', objectGet(part, 'clue')))
+        endif
+    endfor
+    return uiDiv('contraption-main', [ \
+        uiDiv('panels', panels, '--columns: ' + mathCeil(arrayLength(panels) / 2)), \
+        uiDiv('contraption-side', [ \
+            if(phase == 'done', contraptionDone(game), [ \
+                uiDiv('heading', 'What does it do?'), \
+                uiDiv('note', if(clues, 'Clues for the lock:', 'Each part that works has a clue for the lock.')), \
+                clues \
+            ]), \
+            contraptionShelf(view) \
+        ]) \
+    ])
+endfunction
+
+
+# Where the players choose a machine
+function contraptionWorkshop(game, isPhone):
+    view = objectGet(game, 'view')
+    sizes = []
+    for size, ixSize in objectGet(view, 'sizes'):
+        elems = [ \
+            uiSpan('size-name', objectGet(size, 'name')), \
+            uiSpan('note', objectGet(size, 'parts') + ' parts'), \
+            uiSpan('size-stars', stringRepeat('⭐', objectGet(size, 'stars'))) \
+        ]
+        arrayPush(sizes, if(isPhone, uiButton('size', elems, uiMove(game, {'size': ixSize})), uiDiv('size', elems)))
+    endfor
+    return uiDiv('contraption workshop', [ \
+        uiDiv('heading', if(isPhone, 'How big a machine?', 'Choose how big a machine you want, on your phone')), \
+        uiDiv('sizes', sizes), \
+        contraptionShelf(view) \
+    ])
+endfunction
+
+
+# The stars, and what was built so far
+function contraptionShelf(view):
+    stars = objectGet(view, 'stars')
+    goal = objectGet(view, 'goal')
+    shelf = objectGet(view, 'shelf')
+    return uiDiv('shelf', [ \
+        uiDiv('note', '⭐ ' + stars + if(stars < goal, ' of ' + goal + ' stars to win the Inventors\' Fair', ' stars')), \
+        if(shelf, uiDiv('shelf-row', arrayJoin(shelf, ' '))) \
+    ])
+endfunction
+
+
+# The machine works! What does it do?
+function contraptionDone(game):
+    view = objectGet(game, 'view')
+    invention = objectGet(view, 'invention')
+    return [ \
+        uiDiv('huge bounce', arrayGet(invention, 0)), \
+        if(objectGet(game, 'winners') == null, uiDiv('heading', 'It works! ' + arrayGet(invention, 1))), \
+        if(objectHas(game, 'moveFn'), uiButton('button big', 'Build another', uiMove(game, {'next': true}))), \
+        if(objectHas(game, 'seat'), contraptionShelf(view)) \
+    ]
+endfunction
+
+
+# A part's emoji and title
+function contraptionTitle(part):
+    kind = objectGet(contraptionKinds, objectGet(part, 'kind'))
+    return if(objectGet(part, 'works'), '✅', objectGet(kind, 'emoji')) + ' ' + objectGet(kind, 'title')
+endfunction
+
+
+# Draw a part
+function contraptionDraw(game, index, part):
+    drawFn = systemGlobalGet(objectGet(objectGet(contraptionKinds, objectGet(part, 'kind')), 'draw'))
+    return drawFn(game, index, part)
+endfunction
+
+
+#
+# The phone
+#
+
+
+# The part that the player is working on, and how to get to the others. A part that works stays, so that they can have a look at it,
+# until they go to the next one - and so does the whole machine.
+function contraptionPhone(game, isDone):
+    view = objectGet(game, 'view')
+    parts = objectGet(view, 'parts')
+
+    # Is there another part to work on?
+    open = []
+    for part, index in parts:
+        if objectGet(part, 'open'):
+            arrayPush(open, index)
+        endif
+    endfor
+    place = 'part' + objectGet(view, 'number')
+    index = uiLocal(game, place, objectGet(view, 'place'))
+    if index == null:
+        index = if(open, arrayGet(open, 0), arrayLength(parts) - 1)
+    endif
+    part = arrayGet(parts, index)
+
+    # The parts
+    tabs = []
+    for other, ixOther in parts:
+        class = 'tab' + if(ixOther == index, ' picked', '') + if(objectGet(other, 'works'), ' works', '')
+        emoji = if(objectGet(other, 'works'), '✅', objectGet(objectGet(contraptionKinds, objectGet(other, 'kind')), 'emoji'))
+        arrayPush(tabs, uiButton(class, emoji, contraptionLocal(game, place, ixOther)))
+    endfor
+    if isDone:
+        return [ \
+            contraptionDone(game), \
+            uiDiv('tabs', tabs), \
+            uiDiv('title', contraptionTitle(part)), \
+            contraptionDraw(game, index, part) \
+        ]
+    endif
+
+    # What to do, and how it's going
+    kind = objectGet(contraptionKinds, objectGet(part, 'kind'))
+    if objectGet(part, 'works'):
+        goal = [ \
+            uiDiv('heading', 'It works! Here\'s a clue for the lock:'), \
+            uiDiv('clue', objectGet(part, 'clue')), \
+            uiButton('button big', 'Next part', contraptionLocal(game, place, arrayGet(open, 0))) \
+        ]
+    elif !objectGet(part, 'open'):
+        goal = uiDiv('heading', 'The lock starts the machine. Get the other parts to work first - each has a clue for it.')
+    else:
+        goal = [uiDiv('contraption-goal', objectGet(kind, 'goal')), uiDiv('contraption-note', contraptionNote(part))]
+        step = objectGet(part, 'step')
+        hint = uiButton( \
+            'button small', \
+            if(step != null, '💡 Try what\'s glowing', '💡 Hint'), \
+            if(step == null, uiMove(game, {'part': index, 'hint': true})) \
+        )
+    endif
+
+    # The lock needs the clues, and a player that doesn't like a machine can have another
+    clues = if(objectGet(part, 'kind') == 'lock', contraptionClues(parts))
+    scrapping = 'scrap' + objectGet(view, 'number')
+    if uiLocal(game, scrapping):
+        scrap = uiDiv('buttons', [ \
+            uiButton('button small danger', 'Scrap this machine', uiMove(game, {'scrap': true})), \
+            uiButton('button small', 'Keep it', contraptionLocal(game, scrapping, false)) \
+        ])
+    else:
+        scrap = uiButton('button small off', 'Choose another machine', contraptionLocal(game, scrapping, true))
+    endif
+    return [ \
+        uiDiv('tabs', tabs), \
+        uiDiv('title', contraptionTitle(part)), \
+        goal, \
+        clues, \
+        contraptionDraw(game, index, part), \
+        if(objectGet(part, 'open'), contraptionBox(game, index, part)), \
+        uiDiv('contraption-help', [hint, scrap]) \
+    ]
+endfunction
+
+
+# The clues for the lock, and where the missing ones are
+function contraptionClues(parts):
+    elems = []
+    for part in parts:
+        if objectGet(part, 'clue') != null:
+            arrayPush(elems, uiDiv('clue', objectGet(part, 'clue')))
+        elif objectGet(part, 'kind') != 'lock':
+            arrayPush(elems, uiDiv('clue missing', '? ' + objectGet(objectGet(contraptionKinds, objectGet(part, 'kind')), 'emoji')))
+        endif
+    endfor
+    return uiDiv('clues', elems)
+endfunction
+
+
+# How a part is going
+function contraptionNote(part):
+    kind = objectGet(part, 'kind')
+    view = objectGet(part, 'view')
+    if kind == 'gears':
+        turns = objectGet(view, 'turns')
+        if turns == null:
+            return 'It\'s jammed! Gears that touch have to turn opposite ways.'
+        endif
+        return if(objectGet(view, 'wrong'), 'It turns - but the wrong way. Try one more gear, or one less.', 'Tap a gear, and then a peg.')
+    elif kind == 'pipes':
+        return arrayLength(objectGet(view, 'steam')) + ' of ' + arrayLength(objectGet(view, 'pipes')) + ' have steam'
+    elif kind == 'levers':
+        count = 0
+        for bolt in objectGet(view, 'bolts'):
+            count = count + bolt
+        endfor
+        return count + ' of ' + arrayLength(objectGet(view, 'bolts')) + ' are open'
+    elif kind == 'mirrors':
+        return arrayLength(objectGet(view, 'lit')) + ' of ' + arrayLength(objectGet(view, 'crystals')) + ' are lit'
+    elif kind == 'scale':
+        pull = objectGet(view, 'pull')
+        return if(pull, 'It leans ' + if(pull < 0, 'left', 'right') + ' by ' + mathAbs(pull), 'It\'s level! Are there any weights left?')
+    endif
+    return 'Each dial goes from 0 to 9.'
+endfunction
+
+
+# Does a hint say to do this? If it's about a piece, it says to tap the piece, and then where it goes.
+function contraptionAdvice(part, name, value):
+    step = objectGet(part, 'step')
+    return if(step != null && objectGet(step, name) == value, ' advice', '')
+endfunction
+
+
+# The function that does something with a part - null if the player can't
+function contraptionMove(game, index, part, move):
+    return if(objectGet(part, 'open'), uiMove(game, objectAssign({'part': index}, move)))
+endfunction
+
+
+# The function that sets what only this screen knows - null if the player isn't playing
+function contraptionLocal(game, name, value):
+    return if(objectHas(game, 'moveFn'), uiSetLocal(game, name, value))
+endfunction
+
+
+#
+# Pieces - gears and weights are in a box, until the player taps one and then where it goes
+#
+
+
+# Get the function for a tap on a piece. It picks the piece, or puts it back in the box if it's picked already.
+function contraptionTap(game, index, part, name, piece, isPlaced):
+    if !objectGet(part, 'open') || !objectHas(game, 'moveFn'):
+        return null
+    elif contraptionPicked(game, index) != piece:
+        return uiSetLocal(game, 'selected', [index, piece])
+    endif
+    return if(isPlaced, contraptionMove(game, index, part, objectNew(name, piece)), uiSetLocal(game, 'selected', null))
+endfunction
+
+
+# Get the piece that's picked, if any
+function contraptionPicked(game, index):
+    selected = uiLocal(game, 'selected')
+    return if(selected != null && arrayGet(selected, 0) == index, arrayGet(selected, 1))
+endfunction
+
+
+# The box of the pieces that aren't in the machine
+function contraptionBox(game, index, part):
+    view = objectGet(part, 'view')
+    kind = objectGet(part, 'kind')
+    picked = contraptionPicked(game, index)
+    pieces = []
+    if kind == 'gears':
+        for gear, ixGear in objectGet(view, 'gears'):
+            if objectGet(gear, 'peg') == null:
+                radius = objectGet(gear, 'radius')
+                size = 2 * radius + 4
+                shape = uiShape('g', {'transform': 'translate(' + size / 2 + ' ' + size / 2 + ')'}, contraptionGear(radius, 'gear'))
+                class = 'piece' + if(ixGear == picked, ' picked', contraptionAdvice(part, 'gear', ixGear))
+                onTap = contraptionTap(game, index, part, 'gear', ixGear, false)
+                arrayPush(pieces, uiButton(class, uiSvg('', size, size, [shape]), onTap, '--size: ' + size))
+            endif
+        endfor
+    elif kind == 'scale':
+        for weight, ixWeight in objectGet(view, 'weights'):
+            if arrayGet(weight, 1) == null:
+                class = 'piece weight' + if(ixWeight == picked, ' picked', contraptionAdvice(part, 'weight', ixWeight))
+                arrayPush(pieces, uiButton(class, arrayGet(weight, 0), contraptionTap(game, index, part, 'weight', ixWeight, false)))
+            endif
+        endfor
+    else:
+        return null
+    endif
+    if picked != null && arrayLength(pieces) < arrayLength(objectGet(view, if(kind == 'gears', 'gears', 'weights'))):
+        note = 'Tap where it goes. If it\'s in the machine, tap it again to take it out.'
+    endif
+    return [uiDiv('box', if(pieces, pieces, uiSpan('note', 'The box is empty'))), if(note != null, uiDiv('note', note))]
+endfunction
+
+
+#
+# Drawing the parts
+#
+
+
+# Get the shapes of a gear, at zero - a tooth is at angle zero
+function contraptionGear(radius, class):
+    teeth = radius * 4 / 3
+    points = []
+    tooth = 0
+    while tooth < teeth:
+        for corner in [[-0.3, -1.2], [-0.14, 1.2], [0.14, 1.2], [0.3, -1.2]]:
+            angle = 2 * mathPi() * (tooth + arrayGet(corner, 0)) / teeth
+            length = radius + arrayGet(corner, 1)
+            arrayPush(points, numberToFixed(length * mathCos(angle), 2) + ',' + numberToFixed(length * mathSin(angle), 2))
+        endfor
+        tooth = tooth + 1
+    endwhile
+    return [ \
+        uiShape('polygon', {'class': class, 'points': arrayJoin(points, ' ')}), \
+        uiShape('circle', {'class': 'gear-hole', 'cx': radius * 0.55, 'cy': 0, 'r': radius * 0.18}), \
+        uiShape('circle', {'class': 'gear-hole', 'cx': radius * -0.55, 'cy': 0, 'r': radius * 0.18}) \
+    ]
+endfunction
+
+
+# Gears on pegs
+function contraptionGears(game, index, part):
+    view = objectGet(part, 'view')
+    turns = objectGet(view, 'turns')
+    pegs = objectGet(view, 'pegs')
+    gears = objectGet(view, 'gears')
+    picked = contraptionPicked(game, index)
+    shapes = []
+
+    # The pegs that the picked gear fits on
+    fits = if(picked != null, objectGet(arrayGet(gears, picked), 'fits'), [])
+    isStep = picked != null && contraptionAdvice(part, 'gear', picked)
+    for peg, ixPeg in pegs:
+        isFit = arrayIndexOf(fits, ixPeg) != -1
+        x = arrayGet(peg, 0)
+        y = arrayGet(peg, 1)
+        class = 'peg' + if(isFit, ' fit', '') + if(isStep, contraptionAdvice(part, 'peg', ixPeg), '')
+        onPeg = if(isFit, contraptionMove(game, index, part, {'gear': picked, 'peg': ixPeg}))
+        arrayPush(shapes, uiShape('g', {'class': class, 'transform': 'translate(' + x + ' ' + y + ')'}, [ \
+            uiShape('circle', {'class': 'peg-room', 'r': 5}), \
+            uiShape('circle', {'class': 'peg-pin', 'r': 1.6}) \
+        ], onPeg))
+    endfor
+
+    # The gears - the ends are first
+    for end, ixEnd in objectGet(view, 'ends'):
+        class = if(ixEnd == 0, 'gear motor', 'gear last' + if(objectGet(part, 'works'), ' right', if(objectGet(view, 'wrong'), ' wrong', '')))
+        mark = if(ixEnd == 0, '⚡', if(objectGet(view, 'direction') == 1, '↻', '↺'))
+        turn = if(turns != null, arrayGet(turns, ixEnd))
+        arrayPush(shapes, contraptionTurning(game, end, arrayGet(end, 2), turn, class, mark, null))
+    endfor
+    for gear, ixGear in gears:
+        peg = objectGet(gear, 'peg')
+        if peg != null:
+            class = 'gear' + if(ixGear == picked, ' picked', '') + contraptionAdvice(part, 'gear', ixGear)
+            turn = if(turns != null, arrayGet(turns, ixGear + 2))
+            onTap = contraptionTap(game, index, part, 'gear', ixGear, true)
+            arrayPush(shapes, contraptionTurning(game, arrayGet(pegs, peg), objectGet(gear, 'radius'), turn, class, null, onTap))
+        endif
+    endfor
+    return uiSvg('part-gears' + if(turns == null, ' jammed', ''), objectGet(view, 'width'), objectGet(view, 'height'), shapes)
+endfunction
+
+
+# A gear in the machine. They all turn by the same clock, so that their teeth stay together.
+function contraptionTurning(game, place, radius, turn, class, mark, onTap):
+    direction = if(turn != null, arrayGet(turn, 0), 0)
+    angle = if(turn != null, arrayGet(turn, 1), 0)
+    period = 800 * radius
+    style = if(direction, 'animation-duration: ' + period + 'ms; animation-delay: -' + mathFloor(objectGet(game, 'now')) % period + 'ms')
+    shape = uiShape( \
+        'g', \
+        {'class': if(direction, if(direction == 1, 'turning', 'turning back'), ''), 'style': style}, \
+        contraptionGear(radius, class) \
+    )
+    return uiShape('g', {'transform': 'translate(' + arrayGet(place, 0) + ' ' + arrayGet(place, 1) + ')'}, [ \
+        uiShape('g', {'transform': 'rotate(' + angle + ')'}, shape), \
+        if(mark != null, uiShape('text', {'class': 'gear-mark', 'y': 0.5}, mark)) \
+    ], onTap)
+endfunction
+
+
+# The ways out of a pipe - up, right, down, and left
+contraptionWays = [[5, 0], [10, 5], [5, 10], [0, 5]]
+
+
+# Pipes that turn
+function contraptionPipes(game, index, part):
+    view = objectGet(part, 'view')
+    columns = objectGet(view, 'columns')
+    steam = objectGet(view, 'steam')
+    shapes = [uiShape('path', {'class': 'pipe steam', 'd': 'M-6 ' + (10 * mathFloor(objectGet(view, 'source') / columns) + 5) + 'h6'})]
+    for pipe, cell in objectGet(view, 'pipes'):
+        isStuck = arrayIndexOf(objectGet(view, 'stuck'), cell) != -1
+        path = ''
+        for way, ixWay in contraptionWays:
+            path = path + if((pipe >> ixWay) & 1, 'M5 5L' + arrayJoin(way, ' '), '')
+        endfor
+        class = 'pipe' + if(arrayIndexOf(steam, cell) != -1, ' steam', '')
+        arrayPush(shapes, uiShape( \
+            'g', \
+            {'transform': 'translate(' + 10 * (cell % columns) + ' ' + 10 * mathFloor(cell / columns) + ')'}, \
+            [ \
+                uiShape('rect', { \
+                    'class': 'part-cell' + if(isStuck, ' stuck', contraptionAdvice(part, 'pipe', cell)), \
+                    'x': 0.3, 'y': 0.3, 'width': 9.4, 'height': 9.4, 'rx': 1.5 \
+                }), \
+                uiShape('path', {'class': class, 'd': path}), \
+                uiShape('circle', {'class': class + ' joint', 'cx': 5, 'cy': 5, 'r': 1.7}) \
+            ], \
+            if(!isStuck, contraptionMove(game, index, part, {'pipe': cell})) \
+        ))
+    endfor
+    return uiSvg('part-pipes', 10 * columns + 7, 10 * objectGet(view, 'rows'), [uiShape('g', {'transform': 'translate(6.5 0)'}, shapes)])
+endfunction
+
+
+# Levers that move bolts. The numbers on a lever are the bolts that it moves, once the player has seen it.
+function contraptionLevers(game, index, part):
+    view = objectGet(part, 'view')
+    bolts = objectGet(view, 'bolts')
+    links = objectGet(view, 'links')
+    shapes = []
+    for bolt, ixBolt in bolts:
+        arrayPush(shapes, uiShape('g', {'class': 'bolt' + if(bolt, ' open', ''), 'transform': 'translate(' + 14 * ixBolt + ' 0)'}, [ \
+            uiShape('rect', {'class': 'bolt-hole', 'x': 3, 'y': 1, 'width': 8, 'height': 19, 'rx': 2}), \
+            uiShape('rect', {'class': 'bolt-bar', 'x': 4, 'y': if(bolt, 2, 10), 'width': 6, 'height': 9, 'rx': 1.5}), \
+            uiShape('text', {'class': 'lever-mark', 'x': 7, 'y': 24.3}, ixBolt + 1) \
+        ]))
+    endfor
+    for lever, ixLever in objectGet(view, 'levers'):
+        moves = arrayGet(links, ixLever)
+        mark = '?'
+        if moves != null:
+            mark = ''
+            for ixBolt in moves:
+                mark = mark + if(mark, ' ', '') + (ixBolt + 1)
+            endfor
+        endif
+        arrayPush(shapes, uiShape('g', {'transform': 'translate(' + 14 * ixLever + ' 0)'}, [ \
+            uiShape('rect', { \
+                'class': 'lever' + contraptionAdvice(part, 'lever', ixLever), 'x': 0.5, 'y': 29, 'width': 13, 'height': 34, 'rx': 2.5 \
+            }), \
+            uiShape('rect', {'class': 'lever-slot', 'x': 6, 'y': 33, 'width': 2, 'height': 21, 'rx': 1}), \
+            uiShape('circle', {'class': 'lever-knob', 'cx': 7, 'cy': if(lever, 50, 37), 'r': 4}), \
+            uiShape('text', {'class': 'lever-mark' + if(moves == null, ' new', ''), 'x': 7, 'y': 60.3}, mark) \
+        ], contraptionMove(game, index, part, {'lever': ixLever})))
+    endfor
+    return uiSvg('part-levers', 14 * arrayLength(bolts), 64, shapes)
+endfunction
+
+
+# Mirrors, and the light that they turn
+function contraptionMirrors(game, index, part):
+    view = objectGet(part, 'view')
+    columns = objectGet(view, 'columns')
+    lit = objectGet(view, 'lit')
+    walls = objectGet(view, 'walls')
+    crystals = objectGet(view, 'crystals')
+    shapes = []
+    for mirror, cell in objectGet(view, 'mirrors'):
+        isWall = arrayIndexOf(walls, cell) != -1
+        isCrystal = arrayIndexOf(crystals, cell) != -1
+        class = 'part-cell' + if(isWall, ' wall', if(mirror == null, ' bare', contraptionAdvice(part, 'mirror', cell)))
+        arrayPush(shapes, uiShape( \
+            'g', \
+            {'transform': 'translate(' + 10 * (cell % columns) + ' ' + 10 * mathFloor(cell / columns) + ')'}, \
+            [ \
+                uiShape('rect', {'class': class, 'x': 0.3, 'y': 0.3, 'width': 9.4, 'height': 9.4, 'rx': 1.5}), \
+                if(mirror != null, uiShape('path', {'class': 'mirror', 'd': if(mirror, 'M2 2L8 8', 'M2 8L8 2')})), \
+                if(isCrystal, uiShape('path', { \
+                    'class': 'crystal' + if(arrayIndexOf(lit, cell) != -1, ' lit', ''), 'd': 'M5 1.2L8.4 5L5 8.8L1.6 5Z' \
+                })) \
+            ], \
+            if(mirror != null, contraptionMove(game, index, part, {'mirror': cell})) \
+        ))
+    endfor
+    light = []
+    for corner in objectGet(view, 'light'):
+        arrayPush(light, 10 * arrayGet(corner, 0) + ',' + 10 * arrayGet(corner, 1))
+    endfor
+    y = 10 * objectGet(view, 'row') + 5
+    return uiSvg('part-mirrors', 10 * columns + 7, 10 * objectGet(view, 'rows'), [uiShape('g', {'transform': 'translate(6.5 0)'}, [ \
+        shapes, \
+        uiShape('polyline', {'class': 'ray', 'points': '-3,' + y + ' ' + arrayJoin(light, ' ')}), \
+        uiShape('path', {'class': 'lamp', 'd': 'M-6 ' + (y - 1.5) + 'h3l2.5 -2v7l-2.5 -2h-3z'}) \
+    ])])
+endfunction
+
+
+# A beam with weights
+function contraptionScale(game, index, part):
+    view = objectGet(part, 'view')
+    pull = objectGet(view, 'pull')
+    picked = contraptionPicked(game, index)
+    isStep = picked != null && contraptionAdvice(part, 'weight', picked)
+    tilt = mathMax(-14, mathMin(14, pull)) * mathPi() / 180
+    unit = 44 / objectGet(view, 'size')
+
+    # What hangs from the beam
+    hung = {}
+    objectSet(hung, '' + arrayGet(objectGet(view, 'fixed'), 1), ['weight-fixed', arrayGet(objectGet(view, 'fixed'), 0), null])
+    for weight, ixWeight in objectGet(view, 'weights'):
+        hook = arrayGet(weight, 1)
+        if hook != null:
+            class = 'weight-shape' + if(ixWeight == picked, ' picked', '') + contraptionAdvice(part, 'weight', ixWeight)
+            onTap = contraptionTap(game, index, part, 'weight', ixWeight, true)
+            objectSet(hung, '' + arrayGet(objectGet(view, 'hooks'), hook), [class, arrayGet(weight, 0), onTap])
+        endif
+    endfor
+
+    # The beam is on a post
+    end = 47 * mathCos(tilt)
+    drop = 47 * mathSin(tilt)
+    shapes = [ \
+        uiShape('path', {'class': 'post', 'd': 'M50 16L45 56H55Z'}), \
+        uiShape('path', {'class': 'beam' + if(pull, '', ' level'), 'd': 'M' + (50 - end) + ' ' + (16 - drop) + 'L' + (50 + end) + ' ' + (16 + drop)}), \
+        uiShape('circle', {'class': 'pivot', 'cx': 50, 'cy': 16, 'r': 2.5}) \
+    ]
+    place = -objectGet(view, 'size')
+    while place <= objectGet(view, 'size'):
+        if place:
+            attr = {'transform': 'translate(' + (50 + place * unit * mathCos(tilt)) + ' ' + (16 + place * unit * mathSin(tilt)) + ')'}
+            weight = objectGet(hung, '' + place)
+            if weight != null:
+                shape = [ \
+                    uiShape('path', {'class': 'string', 'd': 'M0 0V9'}), \
+                    uiShape('path', {'class': arrayGet(weight, 0), 'd': 'M-2 8H2L4 18H-4Z'}), \
+                    uiShape('text', {'class': 'weight-mark', 'y': 14.3}, arrayGet(weight, 1)) \
+                ]
+                onHook = arrayGet(weight, 2)
+            else:
+                hook = arrayIndexOf(objectGet(view, 'hooks'), place)
+                class = 'hook' + if(picked != null, ' fit', '') + if(isStep, contraptionAdvice(part, 'hook', hook), '')
+                shape = [ \
+                    uiShape('rect', {'class': class, 'x': -4, 'y': 1, 'width': 8, 'height': 17, 'rx': 2}), \
+                    uiShape('path', {'class': 'string', 'd': 'M0 0V5a1.5 1.5 0 1 1 -1.5 1.5'}) \
+                ]
+                onHook = if(picked != null, contraptionMove(game, index, part, {'weight': picked, 'hook': hook}))
+            endif
+            arrayPush(shapes, uiShape('g', attr, [shape, uiShape('text', {'class': 'hook-mark', 'y': -2.6}, mathAbs(place))], onHook))
+        endif
+        place = place + 1
+    endwhile
+    return uiSvg('part-scale', 100, 57, shapes)
+endfunction
+
+
+# The lock's dials
+function contraptionLock(game, index, part):
+    view = objectGet(part, 'view')
+    dials = objectGet(view, 'dials')
+    step = objectGet(part, 'step')
+    shapes = []
+    for symbol, dial in objectGet(view, 'symbols'):
+        elems = [ \
+            uiShape('text', {'class': 'dial-symbol', 'x': 10, 'y': 7}, symbol), \
+            uiShape('rect', {'class': 'dial', 'x': 2, 'y': 26, 'width': 16, 'height': 16, 'rx': 2.5}), \
+            uiShape('text', {'class': 'dial-digit', 'x': 10, 'y': 34.6}, arrayGet(dials, dial)) \
+        ]
+        for turn in [1, -1]:
+            isStep = step != null && objectGet(step, 'dial') == dial && objectGet(step, 'turn') == turn
+            arrayPush(elems, uiShape('g', {'class': 'dial-turn'}, [ \
+                uiShape('rect', { \
+                    'class': 'dial-button' + if(isStep, ' advice', ''), \
+                    'x': 2, 'y': if(turn == 1, 14, 44), 'width': 16, 'height': 10, 'rx': 2.5 \
+                }), \
+                uiShape('path', {'class': 'dial-arrow', 'd': if(turn == 1, 'M6.5 21L10 16.5L13.5 21Z', 'M6.5 47L10 51.5L13.5 47Z')}) \
+            ], contraptionMove(game, index, part, {'dial': dial, 'turn': turn})))
+        endfor
+        arrayPush(shapes, uiShape('g', {'transform': 'translate(' + 20 * dial + ' 0)'}, elems))
+    endfor
+    return uiSvg('part-lock' + if(objectGet(part, 'open') || objectGet(part, 'works'), '', ' closed'), 20 * arrayLength(dials), 55, shapes)
+endfunction

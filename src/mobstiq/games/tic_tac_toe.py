@@ -36,6 +36,7 @@ class TicTacToe(TurnGame):
             'If you lose a game, you go first in the next.'
         ]
     }
+    POINTS = ('win', 'wins')
 
 
     def __init__(self, names, now, rand):
@@ -71,6 +72,18 @@ class TicTacToe(TurnGame):
         self.games += 1
         self.cells = [None] * 9
         self.line = []
+
+
+    def status(self, seat):
+        if self.turn is None:
+            return f'{self.names[self.cells[self.line[0]]]} wins game {self.games}!' if self.line else f'Game {self.games} is a draw'
+        return super().status(seat)
+
+
+    def prompt(self, seat):
+        if seat is not None and seat == self.turn:
+            return f'You\'re {"O" if seat else "X"}. Get three in a row.'
+        return f'The first to win {WINS} games wins'
 
 
     def view(self, seat):

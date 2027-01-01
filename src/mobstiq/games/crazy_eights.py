@@ -148,6 +148,20 @@ class CrazyEights(TurnGame):
             self.pass_turn()
 
 
+    def prompt(self, seat):
+        if seat is None:
+            return 'Get rid of all of your cards to win. 2 - draw two, Q - skip, A - turn around, 8 - wild'
+        if seat != self.turn:
+            return 'Get rid of all of your cards to win'
+        if self.drew:
+            return 'You can play that one, or pass'
+        if any(self.can_play(card) for card in self.hands[seat]):
+            top = self.pile[-1][:-1]
+            suit = {'S': 'spade', 'H': 'heart', 'D': 'diamond', 'C': 'club'}[self.suit]
+            return f'Play a {suit}, or an 8' if top == '8' else f'Play a {suit}, another {top}, or an 8'
+        return 'Nothing matches. Draw a card.'
+
+
     def view(self, seat):
         view = {
             'top': self.pile[-1],

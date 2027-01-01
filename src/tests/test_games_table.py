@@ -1,11 +1,19 @@
 # Licensed under the MIT License
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
+import functools
+import random
+import unittest.mock
+
+from mobstiq.game import LOOK_SECONDS
+from mobstiq.games.conquest import REBELS, SIZES, STARS, Conquest, count_losses, get_losses, get_odds
+from mobstiq.games.conquest_map import create_map, group_realms, grow_lands
 from mobstiq.games.crazy_eights import CrazyEights
 from mobstiq.games.dots import HORIZONTAL, Dots, box_edges
 from mobstiq.games.liars_dice import REVEAL_SECONDS, LiarsDice
 from mobstiq.games.memory import PAIRS, SHOW_SECONDS, Memory
 from mobstiq.games.mines import COLUMNS, LAST_MULTIPLE as MINES_MULTIPLE, LIVES, MINE_POINTS, MINES, ROWS, STUN_SECONDS, Mines
+from mobstiq.games.mystery import CARDS, MAX_LOG, NO, SHOW_SECONDS as CARD_SECONDS, STARTS, THINK_SECONDS, UNSURE, YES, Mystery
 from mobstiq.games.twenty48 import RACE_SECONDS, Twenty48, slide_board
 from mobstiq.games.word_race import (
     FIRST_POINTS, FOUND_SECONDS, GUESS_POINTS, GUESSES, LAST_MULTIPLE, ROUND_SECONDS, ROUNDS, WORD_POINTS, WORDS, WordRace, mark_guess
@@ -37,6 +45,220 @@ class TestDots(GameTestCase):
             game.play(game.turn, {'edge': edge})
         self.assertEqual(sum(game.scores), 25)
         self.assertListEqual(game.winners, [game.scores.index(max(game.scores))])
+
+
+class TestConquest(GameTestCase):
+
+    # Helper function to create a game with a small map - six lands in a row, that are two realms
+    def create_row(self, owners, troops, count=2):
+        game = create_game(Conquest, count)
+        game.lands = [{'name': f'L{land}', 'shape': '', 'x': 0, 'y': 0} for land in range(6)]
+        game.realms = [
+            {'name': 'West', 'emoji': 'W', 'bonus': 2, 'lands': [0, 1, 2], 'shape': ''},
+            {'name': 'East', 'emoji': 'E', 'bonus': 3, 'lands': [3, 4, 5], 'shape': ''}
+        ]
+        game.borders = [{land + step for step in (-1, 1) if 0 <= land + step < 6} for land in range(6)]
+        game.owners = list(owners)
+        game.troops = list(troops)
+        game.scores = [0] * count
+        game.start_turn()
+        return game
+
+
+    # Helper function to set what the dice are
+    def roll(self, game, *dice):
+        return unittest.mock.patch.object(game.rand, 'randint', side_effect=dice)
+
+
+    def test_maps(self):
+        for count, (land_count, _, _) in SIZES.items():
+            for seed in range(6):
+                with self.subTest(count=count, seed=seed):
+                    game = create_game(Conquest, count, seed)
+                    self.assertEqual(len(game.lands), land_count)
+                    self.assertEqual({game.owners.count(seat) for seat in range(count)}, {land_count // count})
+
+                    # Everywhere can be reached
+                    reached = {0}
+                    edge = [0]
+                    while edge:
+                        edge = [land for land in set().union(*(game.borders[land] for land in edge)) if land not in reached]
+                        reached.update(edge)
+                    self.assertEqual(len(reached), land_count)
+                    for land, borders in enumerate(game.borders):
+                        self.assertNotIn(land, borders)
+                        self.assertTrue(all(land in game.borders[other] for other in borders))
+
+                    # Each land is in a realm, and no one starts with one
+                    self.assertListEqual(sorted(land for realm in game.realms for land in realm['lands']), list(range(land_count)))
+                    self.assertEqual(len({land['name'] for land in game.lands}), land_count)
+                    self.assertFalse([realm for realm in game.realms if game.get_realm_owner(realm) is not None])
+
+                    # A land's troops are on it
+                    for land in game.lands:
+                        self.assertRegex(land['shape'], r'^(M\d+ \d+(L\d+ \d+)+Z)+$')
+                        self.assertTrue(game.box[0] < land['x'] < game.box[0] + game.box[2])
+                        self.assertTrue(game.box[1] < land['y'] < game.box[1] + game.box[3])
+
+
+    def test_maps_again(self):
+        # Try again if there's no room to grow, or if some lands can't be in a realm
+        rand = random.Random(1)
+        with unittest.mock.patch('mobstiq.games.conquest_map.LAND_PART', new=1.6):
+            self.assertIsNone(grow_lands(30, rand))
+        self.assertIsNone(group_realms([{1}, {0}], rand))
+        grows, groups = [None, *[grow_lands] * 9], [None, *[group_realms] * 9]
+
+        def call_next(functions, *args):
+            function = functions.pop(0)
+            return None if function is None else function(*args)
+
+        with unittest.mock.patch('mobstiq.games.conquest_map.grow_lands', new=functools.partial(call_next, grows)), \
+             unittest.mock.patch('mobstiq.games.conquest_map.group_realms', new=functools.partial(call_next, groups)):
+            self.assertEqual(len(create_map(20, random.Random(2))[1]), 20)
+        self.assertLess(len(grows), 9)
+        self.assertLess(len(groups), 9)
+
+
+    def test_odds(self):
+        # These are well known
+        self.assertAlmostEqual(get_losses(1, 1)[0], 15 / 36)
+        self.assertAlmostEqual(get_losses(3, 2)[0], 2890 / 7776)
+        self.assertAlmostEqual(get_losses(3, 2)[2], 2275 / 7776)
+        self.assertEqual(count_losses([3, 6, 1], [5, 3]), 1)
+        self.assertTupleEqual(get_odds(5, 0), (1, 5, 0))
+        self.assertTupleEqual(get_odds(1, 3), (0, 1, 3))
+        self.assertAlmostEqual(get_odds(2, 1)[0], 15 / 36)
+        self.assertGreater(get_odds(12, 5)[0], 0.85)
+
+
+    def test_turn(self):
+        game = self.create_row([0, 0, 0, 1, 1, 0], [2, 1, 3, 1, 4, 1])
+
+        # Four lands and a realm
+        self.assertListEqual(game.scores, [6, 0])
+        self.assertEqual(game.reserves, 5)
+        self.assertListEqual(game.view(None)['incomes'], [(6, 5), (2, 3)])
+        self.assert_invalid(game, 0, {'place': 3, 'count': 1})
+        self.assert_invalid(game, 0, {'place': 2, 'count': 0})
+        self.assert_invalid(game, 0, {'place': 2, 'count': 6})
+        self.assert_invalid(game, 0, {'done': True})
+        self.assert_invalid(game, 1, {'place': 3, 'count': 1})
+        game.play(0, {'place': 0, 'count': 1})
+        self.assertNotIn('attacks', game.view(0))
+        game.play(0, {'place': 2, 'count': 4})
+
+        # Attack
+        self.assertDictEqual(game.view(0)['attacks'], {'2': {'3': 100}})
+        self.assertNotIn('attacks', game.view(1))
+        for move in ({'from': 0, 'to': 1}, {'from': 2, 'to': 1}, {'from': 5, 'to': 4}, {'place': 2, 'count': 1}):
+            self.assert_invalid(game, 0, move)
+        with self.roll(game, 6, 2, 1, 6):
+            game.play(0, {'from': 2, 'to': 3, 'all': False})
+        self.assertListEqual(game.troops, [3, 1, 6, 1, 4, 1])
+        self.assertDictEqual(
+            game.battle, {'from': 2, 'to': 3, 'seats': [0, 1], 'dice': [[6, 2, 1], [6]], 'lost': [1, 0], 'taken': False}
+        )
+        with self.roll(game, 1, 1, 1, 6, 5, 2, 1, 4):
+            game.play(0, {'from': 2, 'to': 3, 'all': True})
+        self.assertListEqual(game.troops, [3, 1, 1, 4, 4, 1])
+        self.assertListEqual(game.owners, [0, 0, 0, 0, 1, 0])
+        self.assertListEqual(game.battle['lost'], [1, 1])
+        self.assertTrue(game.battle['taken'])
+        game.play(0, {'done': True})
+
+        # Move
+        self.assertDictEqual(game.view(0)['moves'], {'0': [1, 2, 3], '3': [0, 1, 2]})
+        for move in ({'from': 0, 'to': 3, 'count': 3}, {'from': 0, 'to': 3, 'count': 0}, {'from': 3, 'to': 5, 'count': 1}):
+            self.assert_invalid(game, 0, move)
+        game.play(0, {'from': 0, 'to': 3, 'count': 2})
+        self.assertListEqual(game.troops, [1, 1, 1, 6, 4, 1])
+        self.assertListEqual(game.stars, [1, 0])
+        self.assertListEqual(game.waiting(), [1])
+        self.assertListEqual(game.scores, [6, 1])
+
+
+    def test_realm(self):
+        game = self.create_row([0, 0, 1, 1, 1, 1], [1, 9, 1, 1, 1, 1])
+        game.play(0, {'place': 0, 'count': 3})
+        with self.roll(game, 6, 6, 6, 1):
+            game.play(0, {'from': 1, 'to': 2, 'all': True})
+        self.assertEqual(game.events[-1]['say'], 'P0 rules West!')
+
+        # That's enough lands for a turn
+        for land in (3, 4):
+            with self.roll(game, 6, 6, 6, 1):
+                game.play(0, {'from': land - 1, 'to': land, 'all': True})
+        self.assertEqual(game.phase, 'move')
+        self.assertDictEqual(game.get_attacks(), {})
+
+
+    def test_auto(self):
+        # There's nothing to attack with, and nothing to move
+        game = self.create_row([0, 1, 1, 1, 1, 0], [1, 9, 9, 9, 9, 1])
+        with unittest.mock.patch.object(game, 'get_attacks', return_value={}):
+            game.play(0, {'place': 0, 'count': 3})
+        self.assertListEqual(game.waiting(), [1])
+        self.assertListEqual(game.stars, [0, 0])
+
+
+    def test_stars(self):
+        game = self.create_row([0, 1, 1, 1, 1, 1], [1] * 6)
+        self.assertEqual(game.reserves, 3)
+        for trades, troops in ((0, 4), (1, 6), (9, 15)):
+            game.stars = [STARS, 1]
+            game.trades = trades
+            game.start_turn()
+            self.assertEqual(game.reserves, 3 + troops)
+            self.assertListEqual(game.stars, [0, 1])
+
+
+    def test_rebels(self):
+        # The third player's last land is taken
+        game = self.create_row([0, 1, 1, 1, 0, 2], [1, 1, 5, 2, 9, 1], 3)
+        game.play(0, {'place': 0, 'count': 3})
+        with self.roll(game, 6, 6, 6, 1):
+            game.play(0, {'from': 4, 'to': 5, 'all': True})
+        self.assertEqual(game.events[-1]['say'], 'P2 has nowhere left to go!')
+        game.play(0, {'done': True})
+        game.play(0, {'done': True})
+        game.play(1, {'place': 2, 'count': 3})
+        game.play(1, {'done': True})
+        game.play(1, {'done': True})
+
+        # They come back in the weakest land of the player with the most
+        self.assertEqual(game.events[-1]['say'], "P2's rebels rise up in L4!")
+        self.assertListEqual(game.owners, [0, 1, 1, 1, 2, 0])
+        self.assertEqual(game.troops[4], REBELS)
+        self.assertListEqual(game.waiting(), [2])
+
+
+    def test_win(self):
+        game = self.create_row([0, 0, 1, 1, 1, 1], [1, 1, 9, 9, 9, 9])
+        game.scores = [0, game.goal - 7]
+        game.play(0, {'place': 0, 'count': 3})
+        game.play(0, {'done': True})
+        self.assertListEqual(game.winners, [1])
+        self.assertNotIn('attacks', game.view(1))
+
+
+    def test_leave(self):
+        # No one rules the lands of a player that left
+        game = self.create_row([0, 1, 1, 0, 2, 2], [4, 1, 1, 1, 1, 1], 3)
+        game.leave(2)
+        self.assertListEqual(game.waiting(), [0])
+        self.assertListEqual(game.owners, [0, 1, 1, 0, None, None])
+        game.play(0, {'place': 3, 'count': 3})
+        with self.roll(game, 6, 6, 6, 1):
+            game.play(0, {'from': 3, 'to': 4, 'all': True})
+        self.assertListEqual(game.battle['seats'], [0, None])
+        self.assertEqual(game.owners[4], 0)
+
+        # The current player leaves
+        game = self.create_row([0, 1, 1, 0, 2, 2], [4, 1, 1, 1, 1, 1], 3)
+        game.leave(0)
+        self.assertListEqual(game.waiting(), [1])
+        self.assertEqual(game.reserves, 3)
 
 
 class TestCrazyEights(GameTestCase):
@@ -358,7 +580,7 @@ class TestYacht(GameTestCase):
                 game.play(seat, {'score': category})
         self.assertListEqual(game.winners, [0])
         self.assertListEqual(game.scores, [30 + 30 + 30 + 50 + 30, 25 + 25 + 25 + 50 + 25])
-        self.assertEqual(game.summary, 'The best score is 170')
+        self.assertEqual(game.summary, 'With 170 points')
 
 
     def test_left(self):
@@ -400,7 +622,7 @@ class TestMemory(GameTestCase):
             self.assertIsNone(game.winners)
             game.play(1, {'card': card})
         self.assertListEqual(game.winners, [1])
-        self.assertEqual(game.summary, 'All 15 pairs in 16 turns')
+        self.assertEqual(game.summary, 'With 14 pairs')
 
 
     def test_left(self):
@@ -474,9 +696,27 @@ class TestMines(GameTestCase):
         game.play(0, {'dig': 17})
         self.assertListEqual(game.scores, [1, 0])
         self.assertEqual(game.view(0)['cells'][17], 3)
+        self.assertFalse(game.view(0)['looking'])
         game.play(1, {'dig': 107})
         self.assertListEqual(game.scores, [1, 5])
-        self.assertEqual(game.field, 2)
+
+        # Everyone looks at the field that they cleared, until they've had enough
+        view = game.view(0)
+        self.assertTrue(view['looking'])
+        self.assertListEqual([view['cells'][0], view['cells'][17]], ['mine', 3])
+        self.assertEqual(game.events[-1]['say'], 'All clear!')
+        self.assertEqual(game.status(0), 'Take a look!')
+        self.assertIn('Tap Next', game.state(None)['prompt'])
+        self.assertNotIn('prompt', game.state(0))
+        self.assert_invalid(game, 0, {'dig': 1})
+        self.assert_invalid(game, 0, {'flag': 1})
+        game.play(0, {'next': True})
+        self.assert_invalid(game, 0, {'next': True})
+        self.assertEqual(game.status(0), 'Waiting for 1…')
+        self.assertListEqual(game.waiting(), [1])
+        self.assertEqual(game.round, 1)
+        game.play(1, {'next': True})
+        self.assertEqual(game.round, 2)
         self.assertListEqual(game.view(0)['cells'], [None] * (COLUMNS * ROWS))
 
         # The last field is worth more
@@ -486,8 +726,23 @@ class TestMines(GameTestCase):
         game.play(1, {'dig': 17})
         self.assertListEqual(game.scores, [1, 5 + MINES_MULTIPLE * (5 + 1)])
         self.assertListEqual(game.winners, [1])
-        self.assertEqual(game.summary, 'All clear!')
+        self.assertEqual(game.summary, 'With 23 points')
         self.assertEqual(game.view(0)['cells'][0], 'mine')
+
+
+    def test_look(self):
+        # A player that doesn't say that they're done looking doesn't keep the others waiting for long
+        game = self.create_field(3)
+        game.play(0, {'dig': 17})
+        game.play(0, {'dig': 107})
+        game.play(1, {'next': True})
+        game.advance(LOOK_SECONDS - 1)
+        self.assertEqual(game.round, 1)
+        game.advance(LOOK_SECONDS)
+        self.assertEqual(game.round, 2)
+        self.assertListEqual(game.waiting(), [])
+        self.assertEqual(game.events[-1]['say'], 'Field 2')
+        self.assert_invalid(game, 0, {'next': True})
 
 
     def test_solo(self):
@@ -499,6 +754,171 @@ class TestMines(GameTestCase):
             game.play(0, {'dig': cell})
         self.assertListEqual(game.winners, [])
         self.assertEqual(game.summary, 'Boom! Out of lives.')
+
+
+class TestMystery(GameTestCase):
+
+    # Helper function to create a game with three detectives, where everyone's cards are known
+    def create_case(self):
+        game = create_game(Mystery, 3)
+        game.secret = [0, 6, 12]
+        game.hands = [[1, 2, 7, 13, 14], [3, 8, 9, 15, 16], [4, 5, 10, 17, 18]]
+        game.public = [11, 19]
+        game.known = [[game.get_first_marks(seat, card) for card in range(CARDS)] for seat in range(3)]
+        return game
+
+
+    def test_deal(self):
+        for count, public in ((3, 2), (4, 1), (5, 2), (6, 5)):
+            with self.subTest(count=count):
+                game = create_game(Mystery, count)
+                self.assertEqual(len(game.public), public)
+                self.assertEqual({len(hand) for hand in game.hands}, {(17 - public) // count})
+                self.assertListEqual(sorted(sum(game.hands, game.secret + game.public)), list(range(CARDS)))
+                self.assertEqual(len(set(game.cards)), CARDS)
+                self.assertListEqual([card >= start for card, start in zip(game.secret, STARTS)], [True] * 3)
+        self.assertNotIn('secret', game.view(None))
+        self.assertNotIn('known', game.view(None))
+
+
+    def test_first_marks(self):
+        game = self.create_case()
+        self.assertListEqual(game.view(0)['known'][1], [YES, NO, NO])
+        self.assertListEqual(game.view(0)['known'][3], [NO, UNSURE, UNSURE])
+        self.assertListEqual(game.view(0)['known'][11], [NO, NO, NO])
+        self.assertListEqual(game.view(0)['hand'], [1, 2, 7, 13, 14])
+
+
+    def test_ask(self):
+        game = self.create_case()
+        for ask in (None, 1, [0, 6], [6, 0, 12], [0, 6, 20], [0, 6, '12'], [0, 6, 12.0]):
+            self.assert_invalid(game, 0, {'ask': ask})
+        self.assert_invalid(game, 1, {'ask': [0, 6, 12]})
+
+        # The third detective has only one of them
+        game.play(0, {'ask': [4, 6, 12]})
+        self.assertDictEqual(game.log[-1], {'asker': 0, 'cards': [4, 6, 12], 'cannot': [1], 'shower': 2, 'card': 4})
+        self.assertListEqual([game.view(seat)['log'][-1]['card'] for seat in (0, 1, 2, None)], [4, None, 4, None])
+        self.assertListEqual(game.known[0][4], [NO, NO, YES])
+
+        # Everyone knows that the second doesn't have them
+        self.assertListEqual([game.known[seat][4][1] for seat in range(3)], [NO] * 3)
+        self.assertListEqual(game.known[2][12], [UNSURE, NO, NO])
+
+        # Next
+        self.assertEqual(game.phase, 'think')
+        self.assert_invalid(game, 0, {'ask': [0, 6, 12]})
+        self.assert_invalid(game, 1, {'done': True})
+        game.play(0, {'done': True})
+        self.assertListEqual(game.waiting(), [1])
+
+
+    def test_show(self):
+        # The second detective has two of them
+        game = self.create_case()
+        game.play(0, {'ask': [3, 8, 12]})
+        self.assertListEqual(game.waiting(), [1])
+        self.assertListEqual(game.view(1)['shows'], [3, 8])
+        self.assertNotIn('shows', game.view(0))
+        self.assert_invalid(game, 0, {'show': 3})
+        self.assertIn('P1 has at least one', game.state(None)['prompt'])
+        self.assert_invalid(game, 1, {'show': 12})
+        self.assert_invalid(game, 1, {'done': True})
+        game.play(1, {'show': 8})
+        self.assertListEqual(game.known[0][8], [NO, YES, NO])
+        self.assertListEqual(game.waiting(), [0])
+
+
+    def test_no_one(self):
+        # No one has any of them - but for the detective that asked
+        game = self.create_case()
+        game.play(0, {'ask': [0, 7, 12]})
+        self.assertDictEqual(game.log[-1], {'asker': 0, 'cards': [0, 7, 12], 'cannot': [1, 2], 'shower': None, 'card': None})
+        self.assertListEqual(game.known[0][0], [NO] * 3)
+        self.assertListEqual(game.waiting(), [0])
+
+
+    def test_timeout(self):
+        game = self.create_case()
+        game.play(0, {'ask': [3, 8, 12]})
+        game.advance(CARD_SECONDS)
+        self.assertIn(game.log[-1]['card'], (3, 8))
+        self.assertListEqual(game.waiting(), [0])
+        game.advance(CARD_SECONDS + THINK_SECONDS)
+        self.assertListEqual(game.waiting(), [1])
+        self.assertIsNone(game.alarm)
+
+
+    def test_log(self):
+        game = self.create_case()
+        for _ in range(MAX_LOG + 3):
+            game.play(game.turn, {'ask': [0, 6, 12]})
+            game.play(game.turn, {'done': True})
+        self.assertEqual(len(game.view(None)['log']), MAX_LOG)
+
+
+    def test_note(self):
+        # Any time, about anything that they aren't sure of
+        game = self.create_case()
+        for mark in (NO, YES, UNSURE):
+            game.play(1, {'note': 0, 'seat': 2})
+            self.assertEqual(game.view(1)['notes'][0][2], mark)
+        self.assertEqual(game.view(0)['notes'][0][2], UNSURE)
+        self.assert_invalid(game, 1, {'note': 3, 'seat': 2})
+        self.assert_invalid(game, 1, {'note': 0, 'seat': 3})
+        self.assert_invalid(game, 1, {'note': CARDS, 'seat': 2})
+
+
+    def test_accuse(self):
+        game = self.create_case()
+        self.assert_invalid(game, 0, {'accuse': [0, 6]})
+        game.play(0, {'accuse': [0, 6, 13]})
+        self.assertIsNone(game.winners)
+        self.assertDictEqual(game.view(None)['log'][-1], {'asker': 0, 'cards': [0, 6, 13], 'wrong': True})
+        self.assertListEqual(game.view(None)['misses'], [2, 0, 0])
+
+        # They miss two turns
+        turns = []
+        for _ in range(6):
+            turns.append(game.turn)
+            game.play(game.turn, {'ask': [0, 6, 12]})
+            game.play(game.turn, {'done': True})
+        self.assertListEqual(turns, [1, 2, 1, 2, 1, 2])
+        self.assertListEqual(game.waiting(), [0])
+
+        # After a question, too
+        game.play(0, {'ask': [0, 6, 12]})
+        game.play(0, {'accuse': [0, 6, 12]})
+        self.assertListEqual(game.winners, [0])
+        self.assertTrue(game.summary.startswith(f'It was {game.cards[0][1]}, in the {game.cards[12][1]}, with the {game.cards[6][1]} - '))
+        self.assertListEqual(game.view(None)['secret'], [0, 6, 12])
+
+
+    def test_leave(self):
+        # A detective that left still shows their cards
+        game = self.create_case()
+        game.leave(1)
+        game.play(0, {'ask': [3, 8, 12]})
+        self.assertEqual(game.log[-1]['shower'], 1)
+        self.assertEqual(game.log[-1]['card'], 3)
+        self.assertListEqual(game.waiting(), [0])
+        game.leave(0)
+        self.assertListEqual(game.winners, [2])
+
+        # It's their turn, or they're choosing a card
+        game = self.create_case()
+        game.leave(0)
+        self.assertListEqual(game.waiting(), [1])
+        self.assertIsNone(game.winners)
+        game = self.create_case()
+        game.play(0, {'ask': [3, 8, 12]})
+        game.leave(1)
+        self.assertEqual(game.log[-1]['card'], 3)
+        self.assertListEqual(game.waiting(), [0])
+        game = self.create_case()
+        game.play(0, {'ask': [3, 8, 12]})
+        game.leave(2)
+        self.assertListEqual(game.waiting(), [1])
 
 
 class TestTwenty48(GameTestCase):
@@ -601,10 +1021,31 @@ class TestWordRace(GameTestCase):
         for _ in range(GUESSES):
             self.assertEqual(game.phase, 'guess')
             game.play(2, {'word': 'ghost'})
-        self.assertEqual(game.phase, 'reveal')
+        self.assertEqual(game.phase, 'look')
         self.assertEqual(game.view(0)['word'], 'APPLE')
-        self.assertEqual(game.status(0), '')
+        self.assertEqual(game.status(0), 'Take a look!')
+        self.assertIn('Tap Next', game.state(None)['prompt'])
+        self.assertNotIn('prompt', game.state(0))
         self.assert_invalid(game, 0, {'word': 'ghost'})
+
+        # The next word starts once everyone has had a look
+        for seat in range(3):
+            self.assertEqual(game.round, 1)
+            game.play(seat, {'next': True})
+        self.assertEqual(game.round, 2)
+        self.assertListEqual(game.waiting(), [0, 1, 2])
+        self.assertIsNone(game.view(0)['word'])
+
+
+    def test_solo(self):
+        # A player that's alone can look for as long as they like
+        game = create_game(WordRace, 1)
+        game.play(0, {'word': game.words[0]})
+        game.advance(1000)
+        self.assertEqual(game.phase, 'look')
+        self.assertIsNone(game.deadline)
+        game.play(0, {'next': True})
+        self.assertEqual(game.round, 2)
 
 
     def test_out_of_guesses(self):
@@ -623,6 +1064,6 @@ class TestWordRace(GameTestCase):
             if number == ROUNDS - 1:
                 game.play(1, {'word': game.words[number]})
             game.advance(game.now + ROUND_SECONDS)
-            game.advance(game.now + 7)
+            game.advance(game.now + LOOK_SECONDS)
         self.assertListEqual(game.winners, [1])
         self.assertListEqual(game.scores, [0, LAST_MULTIPLE * (WORD_POINTS + GUESS_POINTS * (GUESSES - 1) + FIRST_POINTS)])

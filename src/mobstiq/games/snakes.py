@@ -171,6 +171,16 @@ class Snakes(Game):
         self.turns[seat] = turn
 
 
+    def prompt(self, seat):
+        if seat is None:
+            if self.is_frenzy:
+                return f'Feeding frenzy! Apples are {FRENZY_POINTS} points now.'
+            return 'Eat the apples. If you crash, you lose half of your points.'
+        if not self.snakes[seat]:
+            return 'You crashed! You\'ll be back in a moment.'
+        return 'Watch the big screen. Tap an arrow to turn, or swipe.'
+
+
     def view(self, seat):
         if seat is None:
             return {'columns': COLUMNS, 'rows': ROWS, 'snakes': self.snakes, 'apples': self.apples, 'frenzy': self.is_frenzy}

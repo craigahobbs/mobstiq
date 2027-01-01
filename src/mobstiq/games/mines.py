@@ -5,7 +5,7 @@
 Mine Field
 """
 
-from ..game import Game, InvalidMove, move_int
+from ..game import InvalidMove, RoundGame, move_int
 
 
 COLUMNS = 9
@@ -39,7 +39,7 @@ def near_cells(cell):
     ]
 
 
-class Mines(Game):
+class Mines(RoundGame):
     INFO = {
         'name': 'mines',
         'title': 'Mine Field',
@@ -63,7 +63,7 @@ class Mines(Game):
     def __init__(self, names, now, rand):
         super().__init__(names, now, rand)
 
-        self.field = 1
+        # The number of fields - each is a round
         self.fields = FIELDS.get(len(names), 3)
 
         # The mines are placed by the first dig, away from it
@@ -74,9 +74,28 @@ class Mines(Game):
         # The lives that are left, if there's one player, and the times that each player's rest is over
         self.lives = LIVES if len(names) == 1 else None
         self.stuns = [now] * len(names)
+        self.start_round()
+
+
+    def start_round(self):
+        """Start the next field"""
+        self.round += 1
+        self.phase = 'dig'
+        self.asked = []
+        self.mines = set()
+        self.opened = set()
+        self.flags = set()
+
+
+    def timeout(self):
+        self.start_round()
+        self.event('beep', f'Field {self.round}')
 
 
     def move(self, seat, move):
+        if self.phase == 'look':
+            self.next(seat, move)
+            return
         if self.now < self.stuns[seat]:
             raise InvalidMove('The player is resting')
 
@@ -125,24 +144,16 @@ class Mines(Game):
                 self.flags.discard(cell)
                 if not self.count_mines(cell):
                     cells.extend(near_cells(cell))
-        multiple = LAST_MULTIPLE if self.field == self.fields > 1 else 1
+        multiple = LAST_MULTIPLE if self.round == self.fields > 1 else 1
         self.scores[seat] += multiple * min(MAX_POINTS, len(self.opened) - opened)
         if len(self.opened - self.mines) == COLUMNS * ROWS - MINES:
-            self.clear_field()
+            if self.round == self.fields:
+                self.finish_scores('All clear!')
+            else:
+                self.start_look()
+                self.event('success', 'All clear!')
         else:
             self.event('blip')
-
-
-    def clear_field(self):
-        """Go to the next field, if there is one"""
-        if self.field == self.fields:
-            self.finish_scores('All clear!')
-        else:
-            self.field += 1
-            self.mines = set()
-            self.opened = set()
-            self.flags = set()
-            self.event('success', 'All clear! Next field.')
 
 
     def count_mines(self, cell):
@@ -151,17 +162,29 @@ class Mines(Game):
 
 
     def status(self, seat):
+        if self.phase == 'look':
+            return super().status(seat)
         if seat is not None and self.now < self.stuns[seat]:
             return 'Boom! Take a rest…'
-        field = f'Field {self.field} of {self.fields} - ' if self.fields > 1 else ''
+        field = f'Field {self.round} of {self.fields} - ' if self.fields > 1 else ''
         return f'{field}{MINES - len(self.flags) - len(self.mines & self.opened)} mines left'
+
+
+    def prompt(self, seat):
+        if self.phase == 'look':
+            return 'All clear! Tap Next on your phone when you\'ve had a look.' if seat is None else None
+        if not self.mines:
+            return 'Dig anywhere to start. A number is how many mines are touching it.'
+        if seat is None:
+            return 'Dig up everything but the mines. A number is how many mines are touching it.'
+        return 'Dig where it\'s safe. If you\'re sure that it\'s a mine, flag it.'
 
 
     def view(self, seat):
         # The cells are the number of mines around them, "mine", "flag", or None
         cells = []
         for cell in range(COLUMNS * ROWS):
-            if cell in self.mines and (cell in self.opened or self.winners is not None):
+            if cell in self.mines and (cell in self.opened or self.winners is not None or self.phase == 'look'):
                 cells.append('mine')
             elif cell in self.opened:
                 cells.append(self.count_mines(cell))
@@ -172,5 +195,6 @@ class Mines(Game):
             'rows': ROWS,
             'cells': cells,
             'lives': self.lives,
+            'looking': self.phase == 'look',
             'resting': seat is not None and self.now < self.stuns[seat]
         }

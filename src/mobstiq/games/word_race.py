@@ -95,13 +95,16 @@ class WordRace(RoundGame):
 
     def timeout(self):
         if self.phase == 'guess':
-            self.start_phase('reveal', 7)
+            self.start_look()
             self.event('success', f'The word was {self.words[self.round - 1].lower()}')
         else:
             self.next_round(ROUNDS)
 
 
     def move(self, seat, move):
+        if self.phase == 'look':
+            self.next(seat, move)
+            return
         guess = move_text(move, 'word', 5).upper()
         if seat not in self.waiting() or len(guess) != 5 or not (guess.isascii() and guess.isalpha()):
             raise InvalidMove('Invalid guess')
@@ -122,6 +125,8 @@ class WordRace(RoundGame):
 
 
     def status(self, seat):
+        if self.phase == 'look':
+            return super().status(seat)
         if seat in self.waiting():
             return f'Word {self.round} of {ROUNDS}'
         if seat in self.answers:
@@ -129,13 +134,25 @@ class WordRace(RoundGame):
         return super().status(seat)
 
 
+    def prompt(self, seat):
+        if self.phase == 'look':
+            return 'That was the word. Tap Next on your phone when you\'ve had a look.' if seat is None else None
+        if seat is None:
+            return 'What\'s the five-letter word? Guess it on your phone, before the others do.'
+        if seat not in self.waiting():
+            return None
+        if not self.guesses[seat]:
+            return 'Type any five-letter word, and then tap ✓'
+        return 'Green is right. Yellow is in the word, but somewhere else.'
+
+
     def view(self, seat):
         word = self.words[self.round - 1]
         view = {
             'round': self.round,
             'rounds': ROUNDS,
-            'guessing': seat in self.waiting(),
-            'word': word if self.phase == 'reveal' else None
+            'guessing': self.phase == 'guess' and seat in self.waiting(),
+            'word': word if self.phase == 'look' else None
         }
         if seat is None:
             view['marks'] = [[mark_guess(word, guess) for guess in guesses] for guesses in self.guesses]

@@ -2,7 +2,7 @@
 # https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
 
 from mobstiq.games.derby import GRACE_SECONDS, HEATS, RED_STEPS, TRACK, TURBO_STEPS, Derby
-from mobstiq.games.echo import FIRST_LENGTH, MAX_LENGTH, Echo
+from mobstiq.games.echo import FIRST_LENGTH, MAX_LENGTH, MISSES, Echo
 from mobstiq.games.hot_potato import BOOM_POINTS, BOOM_SECONDS, POTATO_BOOMS, THROW_POINTS, HotPotato, count_potatoes
 from mobstiq.games.quick_draw import BOUNTY, DRAW_SECONDS, LAST_MULTIPLE, POINTS, ROUNDS, QuickDraw
 from mobstiq.games.snakes import (
@@ -190,6 +190,16 @@ class TestEcho(GameTestCase):
         self.repeat(game, 1)
         self.assertListEqual(game.winners, [0, 1])
 
+        # It's too long for both of them
+        game = create_game(Echo, 2)
+        game.pattern = [0] * MAX_LENGTH
+        game.misses = [MISSES - 1] * 2
+        self.watch(game)
+        game.play(0, {'pad': 1})
+        game.play(1, {'pad': 1})
+        self.assertListEqual(game.winners, [0, 1])
+        self.assertEqual(game.summary, 'No pattern is longer than 25!')
+
 
     def test_left(self):
         game = create_game(Echo, 4)
@@ -367,6 +377,8 @@ class TestQuickDraw(GameTestCase):
         # The last player that hasn't tapped leaves
         game = self.start_round(3)
         game.play(0, {})
+        self.assertIn('out until the next round', game.state(0)['prompt'])
+        self.assertIn('Tap your phone', game.state(1)['prompt'])
         game.play(1, {})
         game.leave(2)
         self.assertEqual(game.phase, 'reveal')

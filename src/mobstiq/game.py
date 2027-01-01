@@ -8,12 +8,16 @@ A game's rules run here, on the back-end. The front-end renders a game's views a
 its players by their seat - their index, in turn order.
 """
 
+import copy
 import re
 
 
 # The underdog bonus, for each game in a row without a win after the first, and the most that it can be, in percent
 UNDERDOG_BONUS = 25
 UNDERDOG_MAX = 100
+
+# How long the players look at the solution of a puzzle, if someone doesn't say that they're done, in seconds
+LOOK_SECONDS = 30
 
 
 class InvalidMove(Exception):
@@ -33,6 +37,9 @@ class Game:
 
     # True if the players' scores are shown
     SCORED = True
+
+    #: What one point is called, and more than one
+    POINTS = ('point', 'points')
 
     # True if the players that haven't won in a while get an underdog bonus. It's for games that end with "finish_scores", but not
     # for the games of skill.
@@ -114,16 +121,32 @@ class Game:
         return ''
 
 
+    def prompt(self, seat):
+        """
+        Get the line that tells a player what to do now, or the main screen's players what the game is about. It's for someone that's
+        never played it. It's None if the screen says it already, or if there's nothing to say.
+        """
+
+
     #
-    # A one-player game whose INFO has "saves" is saved for its player, so that they can leave it and come back
+    # A game whose INFO has "saves" is saved for the player that set it up, so that they can leave it and come back
     #
+
+    #: The version of what's saved, and the names of the attributes that are. Change the version if the saves that players have can't be
+    #: loaded anymore, and they're forgotten.
+    SAVE_VERSION = 1
+    SAVED = ()
+
 
     def save(self):
         """Get everything that it takes to come back to the game, as JSON"""
+        return {'version': self.SAVE_VERSION, **{name: copy.deepcopy(getattr(self, name)) for name in self.SAVED}}
 
 
     def load(self, save):
         """Come back to a saved game"""
+        for name in self.SAVED:
+            setattr(self, name, copy.deepcopy(save[name]))
 
 
     @staticmethod
@@ -178,6 +201,8 @@ class Game:
             self.event('success' if winners else 'gameover', summary)
         elif not names:
             self.event('gameover', summary or 'Game over!')
+        elif self.INFO.get('together'):
+            self.event('success', summary)
         elif len(names) == len(self.names):
             self.event('gameover', "It's a tie!")
         elif len(names) == 1:
@@ -187,12 +212,18 @@ class Game:
 
 
     def finish_scores(self, summary=None):
-        """End the game - the highest score, with the underdog bonuses, wins"""
+        """
+        End the game - the highest score, with the underdog bonuses, wins. The summary is for a player that plays alone. Otherwise, it's
+        the winners' score.
+        """
         seats = self.seats()
         for seat in seats:
             self.scores[seat] += max(0, self.scores[seat]) * self.bonuses[seat] // 100
         best = max((self.scores[seat] for seat in seats), default=0)
-        self.finish([seat for seat in seats if self.scores[seat] == best], summary)
+        winners = [seat for seat in seats if self.scores[seat] == best]
+        if self.SCORED and (summary is None or len(self.names) > 1):
+            summary = f'With {best} {self.POINTS[best != 1]}{" each" if len(winners) > 1 else ""}'
+        self.finish(winners, summary)
 
 
     #
@@ -227,6 +258,7 @@ class Game:
         if self.winners is None:
             if len(self.seats()) < self.INFO['minPlayers']:
                 self.finish_scores()
+                self.summary = "There aren't enough players left"
             else:
                 self.left(seat)
 
@@ -239,6 +271,9 @@ class Game:
             'waiting': self.waiting() if self.winners is None else [],
             'status': self.status(seat) if self.winners is None else ''
         }
+        prompt = self.prompt(None if seat in self.gone else seat) if self.winners is None else None
+        if prompt is not None:
+            state['prompt'] = prompt
         if self.SCORED:
             state['scores'] = self.scores
         if any(self.bonuses):
@@ -331,6 +366,23 @@ class RoundGame(Game):
         self.start_timer(seconds, bool(asked) if show is None else show)
 
 
+    def start_look(self):
+        """
+        Let the players look at a puzzle that's solved, until they've all tapped "Next" (see "next"). A player that's alone can look
+        for as long as they like.
+        """
+        self.start_phase('look', LOOK_SECONDS, self.seats())
+        if len(self.seats()) == 1:
+            self.stop_timer()
+
+
+    def next(self, seat, move):
+        """A player is done looking"""
+        if not move.get('next'):
+            raise InvalidMove('The puzzle is solved')
+        self.answer(seat, True)
+
+
     def answer(self, seat, answer):
         """Record a player's answer"""
         if seat not in self.waiting():
@@ -364,7 +416,7 @@ class RoundGame(Game):
     def status(self, seat):
         waiting = self.waiting()
         if seat in waiting:
-            return 'Your answer?'
+            return 'Take a look!' if self.phase == 'look' else 'Your answer?'
         elif waiting:
             return f'Waiting for {len(waiting)}…'
         return ''

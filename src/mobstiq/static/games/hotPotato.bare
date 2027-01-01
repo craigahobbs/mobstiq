@@ -12,7 +12,8 @@ function hotPotatoRender(game):
 
     # Everyone's in a circle, on the main screen
     if seat == null:
-        elems = [uiDiv('potato-left', [uiDiv('huge', '💣'), uiDiv('note', objectGet(view, 'booms') + ' to go')])]
+        booms = objectGet(view, 'booms')
+        elems = [uiDiv('potato-left', [uiDiv('huge', '💣'), uiDiv('note', booms + if(booms == 1, ' blast to go', ' blasts to go'))])]
         count = arrayLength(objectGet(game, 'players'))
         for player, playerSeat in objectGet(game, 'players'):
             if !objectGet(player, 'gone'):

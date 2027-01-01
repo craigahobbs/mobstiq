@@ -28,7 +28,7 @@ PYLINT_ARGS := $(PYLINT_ARGS) --disable=missing-class-docstring --disable=missin
 
 
 help:
-	@echo "            [fun|run|test-app]"
+	@echo "            [fun|picosong|run|test-app]"
 
 
 clean:
@@ -41,6 +41,16 @@ test-app: $(DEFAULT_VENV_BUILD)
 	$(DEFAULT_VENV_BIN)/bare -x -m src/mobstiq/static/*.bare src/mobstiq/static/games/*.bare src/mobstiq/static/test/test*.bare
 	$(DEFAULT_VENV_BIN)/bare -s -m src/mobstiq/static/test/runTests.bare
 	$(DEFAULT_VENV_BIN)/bare -d -m src/mobstiq/static/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
+
+
+# Update picosong, the library that plays the songs
+PICOSONG_VERSION := 1.0.12
+.PHONY: picosong
+picosong:
+	cd src/mobstiq/static && \
+		rm -f picosong.tgz && \
+		$(call WGET_CMD, https://registry.npmjs.org/picosong/-/picosong-$(PICOSONG_VERSION).tgz) && \
+		mv picosong-$(PICOSONG_VERSION).tgz picosong.tgz
 
 
 # Bots play the games to measure how much fun they are (e.g., "make fun ARGS='-g chess'")

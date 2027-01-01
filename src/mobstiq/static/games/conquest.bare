@@ -1,0 +1,301 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include '../ui.bare'
+
+
+# Render Conquest. On the phone, the player taps a land, and maybe one that's next to it, and then a button that says what happens.
+function conquestRender(game):
+    view = objectGet(game, 'view')
+    if !objectHas(game, 'seat'):
+        return uiDiv('conquest-main', [ \
+            uiDiv('conquest-side', [conquestPlayers(game), conquestBattle(game)]), \
+            uiDiv('stage', conquestMap(game, null, null, {}, null)), \
+            uiDiv('conquest-side', conquestRealms(game)) \
+        ])
+    endif
+
+    # Another player's turn
+    seat = objectGet(game, 'seat')
+    if !uiIsWaiting(game):
+        return [conquestMap(game, null, null, {}, null), conquestBattle(game), conquestRealms(game)]
+    endif
+
+    # What can the player choose from, and what have they chosen?
+    phase = objectGet(view, 'phase')
+    lands = objectGet(view, 'lands')
+    selected = uiLocal(game, 'selected')
+    target = uiLocal(game, 'target')
+    if phase == 'place':
+        sources = {}
+        for land, ixLand in lands:
+            if objectGet(land, 'owner') == seat:
+                objectSet(sources, '' + ixLand, [])
+            endif
+        endfor
+        targets = null
+    else:
+        sources = objectGet(view, if(phase == 'attack', 'attacks', 'moves'))
+
+        # The troops that just took a land may go on
+        battle = objectGet(view, 'battle')
+        if phase == 'attack' && battle != null && !objectHas(sources, '' + selected):
+            selected = objectGet(battle, if(objectGet(battle, 'taken'), 'to', 'from'))
+        endif
+        targets = objectGet(sources, '' + selected)
+        if phase == 'move' && targets != null:
+            targets = conquestNew(targets)
+        endif
+    endif
+    if !objectHas(sources, '' + selected):
+        selected = null
+        targets = null
+    endif
+    if targets == null || !objectHas(targets, '' + target):
+        target = null
+    endif
+
+    # What happens?
+    if phase == 'place':
+        controls = conquestPlace(game, selected)
+    elif phase == 'attack':
+        controls = conquestAttack(game, selected, target, targets)
+    else:
+        controls = conquestMove(game, selected, target)
+    endif
+    return [conquestMap(game, selected, target, sources, targets), uiDiv('conquest-controls', controls), conquestRealms(game)]
+endfunction
+
+
+# Get an object with some keys - their values are null
+function conquestNew(keys):
+    object = {}
+    for key in keys:
+        objectSet(object, '' + key, null)
+    endfor
+    return object
+endfunction
+
+
+#
+# The player's controls
+#
+
+
+# Get a land's name, and its troops
+function conquestLand(game, ixLand):
+    land = arrayGet(objectGet(objectGet(game, 'view'), 'lands'), ixLand)
+    return uiSpan('conquest-land', [ \
+        objectGet(land, 'name') + ' ', \
+        uiSpan('conquest-troops', objectGet(land, 'troops'), '--p: ' + conquestColor(objectGet(land, 'owner'))) \
+    ])
+endfunction
+
+
+function conquestPlace(game, selected):
+    reserves = objectGet(objectGet(game, 'view'), 'reserves')
+    troops = reserves + ' new troop' + if(reserves == 1, '', 's')
+    if selected == null:
+        return uiDiv('heading', 'You have ' + troops + '. Tap one of your lands.')
+    endif
+    return [ \
+        uiDiv('heading', [conquestLand(game, selected), ' gets…']), \
+        uiDiv('buttons', [ \
+            if(reserves > 1, uiButton('button', '1 troop', uiMove(game, {'place': selected, 'count': 1}))), \
+            uiButton( \
+                'button' + uiAdvice(game, 'place', selected), \
+                if(reserves > 1, 'All ' + reserves, '1 troop'), \
+                uiMove(game, {'place': selected, 'count': reserves}) \
+            ) \
+        ]) \
+    ]
+endfunction
+
+
+function conquestAttack(game, selected, target, targets):
+    if target != null:
+        heading = [conquestLand(game, selected), ' ⚔️ ', conquestLand(game, target)]
+        chance = objectGet(targets, '' + target)
+        buttons = [ \
+            uiButton('button', '🎲 Roll once', uiMove(game, {'from': selected, 'to': target, 'all': false})), \
+            uiButton( \
+                'button' + uiAdvice(game, 'to', target), \
+                '⚔️ All out! ' + chance + '%', \
+                uiMove(game, {'from': selected, 'to': target, 'all': true}) \
+            ) \
+        ]
+    else:
+        heading = if(selected == null, 'Attack! Tap one of your lands.', ['Who does ', conquestLand(game, selected), ' attack?'])
+    endif
+    left = objectGet(objectGet(game, 'view'), 'left')
+    return [ \
+        uiDiv('heading', heading), \
+        if(buttons, uiDiv('buttons', buttons)), \
+        uiDiv('note', 'You can take ' + left + ' more land' + if(left == 1, '', 's') + ' in this turn'), \
+        uiButton('button plain' + uiAdvice(game, 'done', true), 'Done attacking', uiMove(game, {'done': true})) \
+    ]
+endfunction
+
+
+function conquestMove(game, selected, target):
+    if target != null:
+        # Most of them, unless the player says otherwise
+        most = objectGet(arrayGet(objectGet(objectGet(game, 'view'), 'lands'), selected), 'troops') - 1
+        name = 'count ' + selected + ' ' + target
+        count = mathMin(most, uiLocal(game, name, most))
+        heading = [conquestLand(game, selected), ' → ', conquestLand(game, target)]
+        buttons = [ \
+            uiButton('button', '−', if(count > 1, uiSetLocal(game, name, count - 1))), \
+            uiButton( \
+                'button' + uiAdvice(game, 'to', target), \
+                'Move ' + count, \
+                uiMove(game, {'from': selected, 'to': target, 'count': count}) \
+            ), \
+            uiButton('button', '+', if(count < most, uiSetLocal(game, name, count + 1))) \
+        ]
+    else:
+        heading = if(selected == null, 'Move some troops? Tap where they are.', ['Where do the troops in ', conquestLand(game, selected), ' go?'])
+    endif
+    return [ \
+        uiDiv('heading', heading), \
+        if(buttons, uiDiv('buttons', buttons)), \
+        uiButton('button plain' + uiAdvice(game, 'done', true), 'End your turn', uiMove(game, {'done': true})) \
+    ]
+endfunction
+
+
+#
+# The map
+#
+
+
+# Get the color of a land's owner - there isn't one if they left
+function conquestColor(owner):
+    return if(owner == null, '#8a93a5', uiColor(owner))
+endfunction
+
+
+# The map. The lands that can be selected are bright, and so are those that the selected land can attack, or send troops to.
+function conquestMap(game, selected, target, sources, targets):
+    view = objectGet(game, 'view')
+    lands = objectGet(view, 'lands')
+    battle = objectGet(view, 'battle')
+    shapes = []
+    tokens = []
+    marks = []
+    for land, ixLand in lands:
+        key = '' + ixLand
+        isTarget = targets != null && objectHas(targets, key)
+        onTap = null
+        if isTarget:
+            onTap = uiSetLocal(game, 'target', ixLand)
+        elif objectHas(sources, key):
+            onTap = uiSetLocal(game, 'selected', ixLand)
+        endif
+        fill = conquestColor(objectGet(land, 'owner'))
+        class = 'land' + if(onTap, ' can', '')
+        arrayPush(shapes, uiShape('path', {'class': class, 'd': objectGet(land, 'shape'), 'fill': fill}, null, onTap))
+
+        # What's special about it is on top of the others
+        mark = if(ixLand == selected, ' selected', if(ixLand == target, ' target', if(isTarget, ' near', ''))) + \
+            uiAdvice(game, 'place', ixLand) + uiAdvice(game, 'from', ixLand) + uiAdvice(game, 'to', ixLand)
+        if mark:
+            arrayPush(marks, uiShape('path', {'class': 'land-mark' + mark, 'd': objectGet(land, 'shape')}))
+        endif
+
+        # The troops
+        x = objectGet(land, 'x')
+        y = objectGet(land, 'y')
+        chance = if(isTarget, objectGet(targets, key))
+        arrayPush(tokens, uiShape('circle', {'class': 'troops', 'cx': x, 'cy': y, 'r': 15}))
+        arrayPush(tokens, uiShape('text', {'class': 'troop-count', 'x': x, 'y': y + 1}, objectGet(land, 'troops')))
+        if chance != null:
+            arrayPush(tokens, uiShape('text', {'class': 'chance', 'x': x, 'y': y + 24}, chance + '%'))
+        endif
+    endfor
+    for realm in objectGet(view, 'realms'):
+        arrayPush(shapes, uiShape('path', {'class': 'realm', 'd': objectGet(realm, 'shape')}))
+        for ixLand in objectGet(realm, 'lands'):
+            land = arrayGet(lands, ixLand)
+            attr = {'class': 'realm-emoji', 'x': objectGet(land, 'x') + 15, 'y': objectGet(land, 'y') - 13}
+            arrayPush(tokens, uiShape('text', attr, objectGet(realm, 'emoji')))
+        endfor
+    endfor
+
+    # The last attack
+    if battle != null:
+        source = arrayGet(lands, objectGet(battle, 'from'))
+        attacked = arrayGet(lands, objectGet(battle, 'to'))
+        attr = {'class': 'attack', 'x1': objectGet(source, 'x'), 'y1': objectGet(source, 'y')}
+        arrayPush(marks, uiShape('line', objectAssign(attr, {'x2': objectGet(attacked, 'x'), 'y2': objectGet(attacked, 'y')})))
+    endif
+    svg = uiSvg('conquest-map', 0, 0, arrayExtend(arrayExtend(shapes, marks), tokens))
+    objectSet(objectGet(svg, 'attr'), 'viewBox', arrayJoin(objectGet(view, 'box'), ' '))
+    return svg
+endfunction
+
+
+#
+# What everyone needs to know
+#
+
+
+# The last attack's dice
+function conquestBattle(game):
+    view = objectGet(game, 'view')
+    battle = objectGet(view, 'battle')
+    if battle == null:
+        return null
+    endif
+    lands = objectGet(view, 'lands')
+    rows = []
+    for dice, ixSide in objectGet(battle, 'dice'):
+        seat = arrayGet(objectGet(battle, 'seats'), ixSide)
+        lost = arrayGet(objectGet(battle, 'lost'), ixSide)
+        diceElems = []
+        for die in dice:
+            arrayPush(diceElems, uiDie(die))
+        endfor
+        arrayPush(rows, uiDiv('conquest-row', [ \
+            if(seat == null, uiSpan('avatar', '🏳️'), uiAvatar(game, seat)), \
+            uiSpan('dice', diceElems), \
+            uiSpan('conquest-lost', if(lost, '−' + lost, '')) \
+        ]))
+    endfor
+    name = objectGet(arrayGet(lands, objectGet(battle, 'to')), 'name')
+    return uiDiv('conquest-battle', [uiDiv('note', name + if(objectGet(battle, 'taken'), ' falls!', ' holds!')), rows])
+endfunction
+
+
+# The points that each player gets at the start of their next turn, and their stars
+function conquestPlayers(game):
+    view = objectGet(game, 'view')
+    rows = []
+    for income, seat in objectGet(view, 'incomes'):
+        arrayPush(rows, uiDiv('conquest-row' + if(seat == objectGet(view, 'turn'), ' turn', ''), [ \
+            uiAvatar(game, seat), \
+            uiSpan('conquest-income', '+' + arrayGet(income, 0)), \
+            uiSpan('conquest-stars', stringRepeat('⭐', arrayGet(objectGet(view, 'stars'), seat))) \
+        ]))
+    endfor
+    return uiDiv('conquest-players', [ \
+        uiDiv('note', 'First to ' + objectGet(view, 'goal') + ' points'), \
+        uiDiv('note', 'Each turn:'), \
+        rows \
+    ])
+endfunction
+
+
+# The realms, what they're worth, and who rules them
+function conquestRealms(game):
+    rows = []
+    for realm in objectGet(objectGet(game, 'view'), 'realms'):
+        owner = objectGet(realm, 'owner')
+        arrayPush(rows, uiDiv( \
+            'conquest-realm' + if(owner == null, '', ' ruled'), \
+            [objectGet(realm, 'emoji') + ' ' + objectGet(realm, 'name') + ' ', uiSpan('conquest-bonus', '+' + objectGet(realm, 'bonus'))], \
+            if(owner == null, null, '--p: ' + uiColor(owner)) \
+        ))
+    endfor
+    return uiDiv('conquest-realms', rows)
+endfunction

@@ -420,8 +420,8 @@ function testUiGain():
     unittestDeepEqual(testOutline([uiGain(5), uiGain(-2), uiGain(0), uiGain(null)]), [ \
         'div.gain.good "+5"', \
         'div.gain "-2"', \
-        'div.gain "No points"', \
-        'div.gain "No points"' \
+        'div.gain "No points this time"', \
+        'div.gain "No points this time"' \
     ])
 endfunction
 unittestRunTest('testUiGain')

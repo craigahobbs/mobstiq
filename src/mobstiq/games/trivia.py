@@ -95,6 +95,12 @@ class Trivia(RoundGame):
             self.next_round(ROUNDS)
 
 
+    def prompt(self, seat):
+        if self.phase == 'ask' and (seat is None or seat in self.waiting()):
+            return 'Tap the right answer on your phone - the faster you are, the more points you get' if seat is None else 'Be quick!'
+        return None
+
+
     def view(self, seat):
         category, question, *_ = self.questions[self.round - 1]
         is_reveal = self.phase == 'reveal'

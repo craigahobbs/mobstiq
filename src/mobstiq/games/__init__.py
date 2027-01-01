@@ -6,10 +6,13 @@ The mobstiq games
 """
 
 from .adventure import Adventure
+from .backgammon import Backgammon
 from .battleship import Battleship
 from .bingo import Bingo
 from .checkers import Checkers
 from .chess import Chess
+from .conquest import Conquest
+from .contraption import Contraption
 from .crazy_eights import CrazyEights
 from .derby import Derby
 from .dots import Dots
@@ -24,6 +27,7 @@ from .liars_dice import LiarsDice
 from .mancala import Mancala
 from .memory import Memory
 from .mines import Mines
+from .mystery import Mystery
 from .quick_draw import QuickDraw
 from .reversi import Reversi
 from .snakes import Snakes
@@ -39,7 +43,7 @@ GAMES = (
     Doodle, Fibs, Trivia, Impostor, HiveMind, Bingo,
     Snakes, Derby, HotPotato, QuickDraw, Echo,
     Adventure,
-    CrazyEights, LiarsDice, Yacht, Dots,
-    Chess, Checkers, FourInARow, Battleship, Reversi, Mancala, TicTacToe,
-    WordRace, Memory, Mines, Twenty48
+    CrazyEights, LiarsDice, Yacht, Dots, Conquest, Mystery,
+    Chess, Checkers, Backgammon, FourInARow, Battleship, Reversi, Mancala, TicTacToe,
+    Contraption, WordRace, Memory, Mines, Twenty48
 )

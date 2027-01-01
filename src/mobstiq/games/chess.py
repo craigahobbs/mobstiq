@@ -247,6 +247,17 @@ class Chess(TurnGame):
             self.event('hit' if taken else 'drumTomMid')
 
 
+    def prompt(self, seat):
+        if seat is None:
+            return f'{self.names[0]} is white, and {self.names[1]} is black. Trap the king to win.'
+        color = 'black' if seat else 'white'
+        if seat != self.turn:
+            return f'You\'re {color}'
+        if is_check(self.board, not seat):
+            return 'You\'re in check! Get your king out of danger.'
+        return f'You\'re {color}. Tap a piece to see where it can go.'
+
+
     def view(self, seat):
         is_white = self.turn == 0
         return {

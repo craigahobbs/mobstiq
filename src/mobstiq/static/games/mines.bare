@@ -11,7 +11,8 @@ minesColors = ['', '#5aa9ff', '#4be08a', '#ff7b7b', '#c58bff', '#ffb14a', '#3fe0
 function minesRender(game):
     view = objectGet(game, 'view')
     isFlagging = uiLocal(game, 'flagging', false)
-    isResting = objectGet(view, 'resting')
+    isLooking = objectGet(view, 'looking')
+    isResting = objectGet(view, 'resting') && !isLooking
     cells = []
     for count, cell in objectGet(view, 'cells'):
         class = 'mine-cell'
@@ -20,7 +21,7 @@ function minesRender(game):
         style = null
         if count == null || count == 'flag':
             elem = if(count == 'flag', '🚩')
-            if !isResting && (isFlagging || count == null):
+            if !isLooking && !isResting && (isFlagging || count == null):
                 onClick = uiMove(game, if(isFlagging, {'flag': cell}, {'dig': cell}))
             endif
         elif count == 'mine':
@@ -37,6 +38,8 @@ function minesRender(game):
     lives = if(objectGet(view, 'lives') != null, uiDiv('lives', stringRepeat('❤️', objectGet(view, 'lives'))))
     if !objectHas(game, 'moveFn'):
         return [lives, board]
+    elif isLooking:
+        return [board, uiNext(game)]
     endif
     return [ \
         lives, \

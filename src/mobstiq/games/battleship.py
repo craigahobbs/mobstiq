@@ -104,7 +104,7 @@ class Battleship(TurnGame):
             self.event('drumSnare')
             self.turn = other
         elif len(self.sunk_ships(other)) == len(SHIPS):
-            self.finish([self.turn])
+            self.finish([self.turn], f'{self.names[self.turn]} sank the fleet in {len(shots)} shots')
         elif all(ship_cell in shots for ship_cell in ship):
             self.event('explosion', f'{self.names[self.turn]} sank a ship!')
         else:
@@ -114,6 +114,21 @@ class Battleship(TurnGame):
     def sunk_ships(self, seat):
         """Get a player's sunk ships"""
         return [ship for ship in self.fleets[seat] if all(cell in self.shots[seat] for cell in ship)]
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return 'Hide your ships on your phone' if self.turn is None else 'Sink all five ships to win. If you hit one, fire again.'
+        other = self.names[1 - seat]
+        if self.turn is None:
+            return f'Waiting for {other}...' if seat in self.ready else 'Shuffle until you like it, and don\'t let anyone see!'
+        if seat != self.turn:
+            return None
+        left = len(SHIPS) - len(self.sunk_ships(1 - seat))
+        ships = f'{left} ship{"" if left == 1 else "s"} to go.'
+        if self.last is not None and self.last[0] != seat:
+            return f'You hit one! Fire again. {ships}'
+        return f'Tap {other}\'s ocean to fire at it. {ships}'
 
 
     def view(self, seat):

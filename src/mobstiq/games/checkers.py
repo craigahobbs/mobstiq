@@ -110,9 +110,23 @@ class Checkers(TurnGame):
             self.turn = self.next_seat(self.turn)
         self.moves = legal_moves(self.cells, self.turn, self.jumper)
         if not self.moves:
-            self.finish([self.next_seat(self.turn)])
+            name = self.names[self.turn]
+            is_out = not any(cell is not None and cell % 2 == self.turn for cell in self.cells)
+            self.finish([self.next_seat(self.turn)], f'{name} has no pieces left' if is_out else f'{name} has nowhere to go')
         elif self.quiet >= QUIET_MOVES:
             self.finish([0, 1], 'No captures in a long time')
+
+
+    def prompt(self, seat):
+        if seat is None:
+            return 'Take all of their pieces, or leave them with nowhere to go'
+        if seat != self.turn:
+            return None
+        if self.jumper is not None:
+            return 'Keep jumping!'
+        if any(abs(source // 8 - target // 8) == 2 for source, targets in self.moves.items() for target in targets):
+            return 'You can jump, so you have to'
+        return 'Tap a piece, and then where it goes'
 
 
     def view(self, seat):

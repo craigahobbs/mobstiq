@@ -172,6 +172,18 @@ class Doodle(RoundGame):
         return 'What is it?' if seat is not None else f'{self.names[self.drawer]} is drawing'
 
 
+    def prompt(self, seat):
+        if self.phase == 'reveal':
+            return None
+        if seat == self.drawer:
+            return 'Draw it with your finger. No letters or numbers!'
+        if seat in self.answers:
+            return f'That\'s {self.gains[seat]} points for you'
+        if seat is not None:
+            return f'What is {self.names[self.drawer]} drawing? Type your guess, and then tap ✓'
+        return 'What is it? Guess on your phone - the faster you get it, the more points you get'
+
+
     def view(self, seat):
         view = {'phase': self.phase, 'drawer': self.drawer}
         if seat is None or seat == self.drawer:

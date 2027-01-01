@@ -188,6 +188,12 @@ function uiIsWaiting(game):
 endfunction
 
 
+# The button for a player that's done looking at a puzzle that's solved (see "start_look")
+function uiNext(game):
+    return if(uiIsWaiting(game), uiButton('button big', 'Next', uiMove(game, {'next': true})))
+endfunction
+
+
 # Get the class of the element that makes the move that the player's hint says to, if they asked for one - it starts with a space
 function uiAdvice(game, name, value):
     hint = objectGet(game, 'hint')
@@ -347,7 +353,7 @@ endfunction
 
 # The points that a player got, if any
 function uiGain(gain):
-    return uiDiv('gain' + if(gain > 0, ' good', ''), if(gain > 0, '+' + gain, if(gain, gain, 'No points')))
+    return uiDiv('gain' + if(gain > 0, ' good', ''), if(gain > 0, '+' + gain, if(gain, gain, 'No points this time')))
 endfunction
 
 

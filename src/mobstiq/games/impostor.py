@@ -170,6 +170,21 @@ class Impostor(RoundGame):
         return ''
 
 
+    def prompt(self, seat):
+        is_impostor = seat == self.impostor
+        if self.phase == 'read':
+            if seat is None:
+                return 'Everyone knows the secret word - except for one of you, the impostor'
+            return 'Listen to the clues, and act like you know' if is_impostor else 'You\'ll each say a clue. One of you is faking it!'
+        if self.phase == 'clue':
+            if seat == self.asked[0]:
+                return 'Bluff! Say a word that might fit.' if is_impostor else 'Show that you know the word, but don\'t give it away'
+            return 'Listen closely. Who doesn\'t know the word?'
+        if self.phase == 'vote':
+            return 'Vote on your phone for who you think didn\'t know the word' if seat is None else 'Who didn\'t know the word?'
+        return None
+
+
     def view(self, seat):
         is_reveal = self.phase == 'reveal'
         is_shown = self.phase in ('guess', 'reveal')

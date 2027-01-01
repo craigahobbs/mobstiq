@@ -1,0 +1,579 @@
+# Licensed under the MIT License
+# https://github.com/craigahobbs/mobstiq/blob/main/LICENSE
+
+include <unittest.bare>
+include <unittestMock.bare>
+include '../games/contraption.bare'
+include 'testHelpers.bare'
+
+
+#
+# Test helpers
+#
+
+
+# Create a part
+function testPart(kind, view, members):
+    part = {'kind': kind, 'view': view, 'works': false, 'open': true, 'clue': null, 'step': null, 'worker': null}
+    return if(members != null, objectAssign(part, members), part)
+endfunction
+
+
+# Create a machine's view
+function testMachine(parts, members):
+    view = {'phase': 'build', 'stars': 1, 'goal': 10, 'shelf': ['🐟'], 'number': 1, 'place': null, 'parts': parts}
+    return if(members != null, objectAssign(view, members), view)
+endfunction
+
+
+# Get what a part's drawing is, and what its controls do
+async function testDraw(part, local):
+    model = contraptionDraw(testPhone({}, {'local': if(local != null, local, {}), 'now': 1000}), 2, part)
+    return [testOutline(model), testUse(model)]
+endfunction
+
+
+# Get the classes of a drawing's elements that have one of some classes
+function testClasses(part, classes, local):
+    game = testPhone({}, {'local': if(local != null, local, {})})
+    found = []
+    for line in testOutline(contraptionDraw(game, 2, part)):
+        for class in classes:
+            if stringIndexOf(line, '.' + class) != -1:
+                arrayPush(found, arrayGet(stringSplit(stringTrim(line), ' '), 0))
+            endif
+        endfor
+    endfor
+    return found
+endfunction
+
+
+# Some parts
+function testGears(view, members):
+    gears = { \
+        'width': 40, 'height': 30, 'pegs': [[20, 10], [30, 10]], 'ends': [[10, 10, 6], [30, 20, 6]], 'direction': 1, \
+        'gears': [{'radius': 6, 'peg': 0, 'fits': [0, 1]}, {'radius': 9, 'peg': null, 'fits': [1]}], \
+        'turns': [[1, 0], [0, 0], [-1, 22.5], [0, 0]], 'wrong': false \
+    }
+    return testPart('gears', if(view != null, objectAssign(gears, view), gears), members)
+endfunction
+
+
+function testScale(view, members):
+    scale = {'size': 2, 'fixed': [6, 2], 'hooks': [-2, -1, 1], 'weights': [[3, null], [4, 1]], 'pull': 8}
+    return testPart('scale', if(view != null, objectAssign(scale, view), scale), members)
+endfunction
+
+
+function testLock(view, members):
+    lock = {'symbols': ['🍀', '💎'], 'dials': [0, 7]}
+    return testPart('lock', if(view != null, objectAssign(lock, view), lock), members)
+endfunction
+
+
+#
+# The Contraption
+#
+
+
+async function testContraptionRender_workshop():
+    view = { \
+        'phase': 'workshop', 'stars': 0, 'goal': 10, 'shelf': [], \
+        'sizes': [{'name': 'Small', 'parts': 3, 'stars': 1}, {'name': 'Big', 'parts': 5, 'stars': 3}] \
+    }
+    unittestDeepEqual(testOutline(contraptionRender(testMain(view))), [ \
+        'div.contraption.workshop', \
+        '  div.heading "Choose how big a machine you want, on your phone"', \
+        '  div.sizes', \
+        '    div.size', \
+        '      span.size-name "Small"', \
+        '      span.note "3 parts"', \
+        '      span.size-stars "⭐"', \
+        '    div.size', \
+        '      span.size-name "Big"', \
+        '      span.note "5 parts"', \
+        '      span.size-stars "⭐⭐⭐"', \
+        '  div.shelf', \
+        '    div.note "⭐ 0 of 10 stars to win the Inventors\' Fair"' \
+    ])
+    model = contraptionRender(testPhone(view))
+    unittestDeepEqual(testUse(model), [ \
+        'Small 3 parts ⭐ => move {"size":0}', \
+        'Big 5 parts ⭐⭐⭐ => move {"size":1}' \
+    ])
+    unittestDeepEqual(testText(testFind(model, 'heading')), ['How big a machine?'])
+endfunction
+unittestRunTest('testContraptionRender_workshop')
+
+
+function testContraptionRender_main():
+    parts = [testScale(null, {'works': true, 'open': false, 'clue': '🍀 = 4', 'worker': 1}), testLock(null, {'open': false})]
+    model = contraptionRender(testMain(testMachine(parts)))
+    unittestDeepEqual(testOutline(testFind(model, 'contraption-side')), [ \
+        'div.contraption-side', \
+        '  div.heading "What does it do?"', \
+        '  div.note "Clues for the lock:"', \
+        '  div.clue "🍀 = 4"', \
+        '  div.shelf', \
+        '    div.note "⭐ 1 of 10 stars to win the Inventors\' Fair"', \
+        '    div.shelf-row "🐟"' \
+    ])
+    unittestEqual(objectGet(objectGet(testFind(model, 'panels'), 'attr'), 'style'), '--columns: 1')
+    unittestDeepEqual(testOutline(testFind(model, 'panel-title')), [ \
+        'div.panel-title', \
+        '  "✅ Scale"', \
+        '  span.avatar.small style=--p: #2f8dff "🐸"' \
+    ])
+    unittestDeepEqual(testText(testFind(model, 'closed')), ['🔒 Lock', '🍀', '0', '💎', '7'])
+
+    # There are no clues yet
+    model = contraptionRender(testMain(testMachine([testScale(), testLock(null, {'open': false})])))
+    unittestDeepEqual(testText(testFind(model, 'contraption-side')), [ \
+        'What does it do?', \
+        'Each part that works has a clue for the lock.', \
+        "⭐ 1 of 10 stars to win the Inventors' Fair", \
+        '🐟' \
+    ])
+
+    # It works
+    model = contraptionRender(testMain(testMachine(parts, {'phase': 'done', 'invention': ['🐟', 'It teaches a fish to swim.']})))
+    unittestDeepEqual(testOutline(testFind(model, 'contraption-side')), [ \
+        'div.contraption-side', \
+        '  div.huge.bounce "🐟"', \
+        '  div.heading "It works! It teaches a fish to swim."', \
+        '  div.shelf', \
+        '    div.note "⭐ 1 of 10 stars to win the Inventors\' Fair"', \
+        '    div.shelf-row "🐟"' \
+    ])
+endfunction
+unittestRunTest('testContraptionRender_main')
+
+
+async function testContraptionRender_part():
+    # The first part that doesn't work yet
+    parts = [ \
+        testScale(null, {'works': true, 'open': false, 'clue': '🍀 = 4'}), \
+        testPart('levers', {'bolts': [1, 0], 'levers': [0, 0], 'links': [null, null]}), \
+        testLock(null, {'open': false}) \
+    ]
+    model = contraptionRender(testPhone(testMachine(parts)))
+    unittestDeepEqual(testText(model), [ \
+        '✅', \
+        '🎚️', \
+        '🔒', \
+        '🎚️ Levers', \
+        'Open every bolt. Each lever moves some of them - pull it to find out which. Pull it again to undo it.', \
+        '1 of 2 are open', \
+        '1', \
+        '2', \
+        '?', \
+        '?', \
+        '💡 Hint', \
+        'Choose another machine' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        '✅ => local part1 0', \
+        '🎚️ => local part1 1', \
+        '🔒 => local part1 2', \
+        '? => move {"lever":0,"part":1}', \
+        '? => move {"lever":1,"part":1}', \
+        '💡 Hint => move {"hint":true,"part":1}', \
+        'Choose another machine => local scrap1 true' \
+    ])
+
+    # A part that works stays, until the player goes to the next one
+    model = contraptionRender(testPhone(testMachine(parts, {'place': 0})))
+    unittestDeepEqual(arraySlice(testText(model), 0, 9), [ \
+        '✅', \
+        '🎚️', \
+        '🔒', \
+        '✅ Scale', \
+        "It works! Here's a clue for the lock:", \
+        '🍀 = 4', \
+        'Next part', \
+        '2', \
+        '4' \
+    ])
+    unittestDeepEqual(arraySlice(testUse(model), 0, 5), [ \
+        '✅ => local part1 0', \
+        '🎚️ => local part1 1', \
+        '🔒 => local part1 2', \
+        'Next part => local part1 1', \
+        'Choose another machine => local scrap1 true' \
+    ])
+
+    # The lock needs the clues
+    model = contraptionRender(testPhone(testMachine(parts), {'local': {'part1': 2}}))
+    unittestDeepEqual(arraySlice(testText(model), 0, 8), [ \
+        '✅', \
+        '🎚️', \
+        '🔒', \
+        '🔒 Lock', \
+        'The lock starts the machine. Get the other parts to work first - each has a clue for it.', \
+        '🍀 = 4', \
+        '? 🎚️', \
+        '🍀' \
+    ])
+    unittestDeepEqual(testClasses(arrayGet(parts, 2), ['closed']), ['svg.part-lock.closed'])
+
+    # What's picked in another machine doesn't matter
+    model = contraptionRender(testPhone(testMachine(parts, {'number': 2}), {'local': {'part1': 2, 'scrap1': true}}))
+    unittestDeepEqual(testText(testFind(model, 'title')), ['🎚️ Levers'])
+    unittestEqual(testFind(model, 'danger'), null)
+
+    # Are they sure?
+    model = contraptionRender(testPhone(testMachine(parts), {'local': {'scrap1': true}}))
+    unittestDeepEqual(testUse(testFind(model, 'contraption-help')), [ \
+        '💡 Hint => move {"hint":true,"part":1}', \
+        'Scrap this machine => move {"scrap":true}', \
+        'Keep it => local scrap1 false' \
+    ])
+
+    # A hint
+    objectSet(arrayGet(parts, 1), 'step', {'lever': 1})
+    model = contraptionRender(testPhone(testMachine(parts)))
+    unittestEqual(arrayGet(testText(testFind(model, 'contraption-help')), 0), "💡 Try what's glowing")
+
+    # Someone that's only watching
+    unittestDeepEqual(testUse(contraptionRender(testMain(testMachine(parts), {'seat': 0}))), [])
+endfunction
+unittestRunTest('testContraptionRender_part')
+
+
+async function testContraptionRender_done():
+    # The machine can be looked at, until the player goes to the next one
+    parts = [testScale(null, {'works': true, 'open': false}), testLock(null, {'works': true, 'open': false})]
+    view = testMachine(parts, {'phase': 'done', 'invention': ['🐟', 'It teaches a fish to swim.']})
+    model = contraptionRender(testPhone(view))
+    unittestDeepEqual(testText(model), [ \
+        '🐟', \
+        'It works! It teaches a fish to swim.', \
+        'Build another', \
+        "⭐ 1 of 10 stars to win the Inventors' Fair", \
+        '🐟', \
+        '✅', \
+        '✅', \
+        '✅ Lock', \
+        '🍀', \
+        '0', \
+        '💎', \
+        '7' \
+    ])
+    unittestDeepEqual(testUse(model), [ \
+        'Build another => move {"next":true}', \
+        '✅ => local part1 0', \
+        '✅ => local part1 1' \
+    ])
+    unittestDeepEqual(testText(testFind(contraptionRender(testPhone(view, {'local': {'part1': 0}})), 'title')), ['✅ Scale'])
+
+    # The last machine
+    model = contraptionRender(testMain(objectAssign(view, {'stars': 12}), {'seat': 0, 'winners': [0]}))
+    unittestDeepEqual(arraySlice(testText(model), 0, 3), [ \
+        '🐟', \
+        '⭐ 12 stars', \
+        '🐟' \
+    ])
+    unittestDeepEqual(testUse(model), [])
+endfunction
+unittestRunTest('testContraptionRender_done')
+
+
+function testContraptionNote():
+    unittestEqual(contraptionNote(testGears()), 'Tap a gear, and then a peg.')
+    unittestEqual(contraptionNote(testGears({'wrong': true})), 'It turns - but the wrong way. Try one more gear, or one less.')
+    unittestEqual(contraptionNote(testGears({'turns': null})), "It's jammed! Gears that touch have to turn opposite ways.")
+    unittestEqual(contraptionNote(testPart('pipes', {'steam': [0], 'pipes': [1, 2]})), '1 of 2 have steam')
+    unittestEqual(contraptionNote(testPart('levers', {'bolts': [1, 0, 1]})), '2 of 3 are open')
+    unittestEqual(contraptionNote(testPart('mirrors', {'lit': [], 'crystals': [3]})), '0 of 1 are lit')
+    unittestEqual(contraptionNote(testScale()), 'It leans right by 8')
+    unittestEqual(contraptionNote(testScale({'pull': -2})), 'It leans left by 2')
+    unittestEqual(contraptionNote(testScale({'pull': 0})), "It's level! Are there any weights left?")
+    unittestEqual(contraptionNote(testLock()), 'Each dial goes from 0 to 9.')
+endfunction
+unittestRunTest('testContraptionNote')
+
+
+async function testContraptionBox():
+    # Gears
+    game = testPhone({})
+    unittestDeepEqual(testUse(contraptionBox(game, 2, testGears())), ['click => local selected [2,1]'])
+    unittestDeepEqual(testText(contraptionBox(game, 2, testGears({'gears': [{'radius': 6, 'peg': 0, 'fits': [0]}]}))), ['The box is empty'])
+
+    # Weights - one is picked
+    game = testPhone({}, {'local': {'selected': [2, 0]}})
+    unittestDeepEqual(testOutline(contraptionBox(game, 2, testScale())), [ \
+        'div.box', \
+        '  button.piece.weight.picked @click "3"', \
+        'div.note "Tap where it goes. If it\'s in the machine, tap it again to take it out."' \
+    ])
+    unittestDeepEqual(testUse(contraptionBox(game, 2, testScale())), ['3 => local selected null'])
+    game = testPhone({})
+    unittestDeepEqual(testOutline(contraptionBox(game, 2, testScale(null, {'step': {'weight': 0, 'hook': 2}}))), [ \
+        'div.box', \
+        '  button.piece.weight.advice @click "3"' \
+    ])
+
+    # The other parts don't have a box
+    unittestEqual(contraptionBox(game, 2, testLock()), null)
+endfunction
+unittestRunTest('testContraptionBox')
+
+
+async function testContraptionGears():
+    drawn = testDraw(testGears())
+    outline = []
+    for line in arrayGet(drawn, 0):
+        arrayPush(outline, regexReplace(regexNew(' points=.*'), line, ' points'))
+    endfor
+    unittestDeepEqual(outline, [ \
+        'svg.part-gears viewBox=0 0 40 30', \
+        '  g.peg transform=translate(20 10)', \
+        '    circle.peg-room r=5', \
+        '    circle.peg-pin r=1.6', \
+        '  g.peg transform=translate(30 10)', \
+        '    circle.peg-room r=5', \
+        '    circle.peg-pin r=1.6', \
+        '  g transform=translate(10 10)', \
+        '    g transform=rotate(0)', \
+        '      g.turning style=animation-duration: 4800ms; animation-delay: -1000ms', \
+        '        polygon.gear.motor points', \
+        '        circle.gear-hole cx=3.3000000000000003 cy=0 r=1.08', \
+        '        circle.gear-hole cx=-3.3000000000000003 cy=0 r=1.08', \
+        '    text.gear-mark y=0.5 "⚡"', \
+        '  g transform=translate(30 20)', \
+        '    g transform=rotate(0)', \
+        '      g', \
+        '        polygon.gear.last points', \
+        '        circle.gear-hole cx=3.3000000000000003 cy=0 r=1.08', \
+        '        circle.gear-hole cx=-3.3000000000000003 cy=0 r=1.08', \
+        '    text.gear-mark y=0.5 "↻"', \
+        '  g transform=translate(20 10) @click', \
+        '    g transform=rotate(22.5)', \
+        '      g.turning.back style=animation-duration: 4800ms; animation-delay: -1000ms', \
+        '        polygon.gear points', \
+        '        circle.gear-hole cx=3.3000000000000003 cy=0 r=1.08', \
+        '        circle.gear-hole cx=-3.3000000000000003 cy=0 r=1.08' \
+    ])
+    unittestDeepEqual(arrayGet(drawn, 1), ['click => local selected [2,0]'])
+
+    # A gear in the box is picked - it only fits on one of the pegs
+    unittestDeepEqual(arrayGet(testDraw(testGears(), {'selected': [2, 1]}), 1), [ \
+        'click => move {"gear":1,"part":2,"peg":1}', \
+        'click => local selected [2,0]' \
+    ])
+    unittestDeepEqual(testClasses(testGears(null, {'step': {'gear': 1, 'peg': 1}}), ['peg', 'gear'], {'selected': [2, 1]}), [ \
+        'g.peg', \
+        'circle.peg-room', \
+        'circle.peg-pin', \
+        'g.peg.fit.advice', \
+        'circle.peg-room', \
+        'circle.peg-pin', \
+        'polygon.gear.motor', \
+        'circle.gear-hole', \
+        'circle.gear-hole', \
+        'text.gear-mark', \
+        'polygon.gear.last', \
+        'circle.gear-hole', \
+        'circle.gear-hole', \
+        'text.gear-mark', \
+        'polygon.gear', \
+        'circle.gear-hole', \
+        'circle.gear-hole' \
+    ])
+
+    # A gear in the machine is picked - tapping it again takes it out
+    unittestDeepEqual(arrayGet(testDraw(testGears(), {'selected': [2, 0]}), 1), [ \
+        'click => move {"gear":0,"part":2,"peg":0}', \
+        'click => move {"gear":0,"part":2,"peg":1}', \
+        'click => move {"gear":0,"part":2}' \
+    ])
+
+    # They're jammed, they turn the wrong way, and they work
+    unittestDeepEqual(testClasses(testGears({'turns': null}), ['jammed', 'turning']), ['svg.part-gears.jammed'])
+    unittestDeepEqual(testClasses(testGears({'wrong': true, 'direction': -1}), ['last', 'turning']), [ \
+        'g.turning', \
+        'polygon.gear.last.wrong', \
+        'g.turning.back' \
+    ])
+    unittestDeepEqual(testClasses(testGears(null, {'works': true, 'open': false}), ['last']), ['polygon.gear.last.right'])
+endfunction
+unittestRunTest('testContraptionGears')
+
+
+async function testContraptionPipes():
+    view = {'rows': 1, 'columns': 3, 'source': 0, 'pipes': [10, 9, 1], 'stuck': [1], 'steam': [0]}
+    unittestDeepEqual(testDraw(testPart('pipes', view, {'step': {'pipe': 2}})), [ \
+        [ \
+            'svg.part-pipes viewBox=0 0 37 10', \
+            '  g transform=translate(6.5 0)', \
+            '    path.pipe.steam d=M-6 5h6', \
+            '    g transform=translate(0 0) @click', \
+            '      rect.part-cell x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.pipe.steam d=M5 5L10 5M5 5L0 5', \
+            '      circle.pipe.steam.joint cx=5 cy=5 r=1.7', \
+            '    g transform=translate(10 0)', \
+            '      rect.part-cell.stuck x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.pipe d=M5 5L5 0M5 5L0 5', \
+            '      circle.pipe.joint cx=5 cy=5 r=1.7', \
+            '    g transform=translate(20 0) @click', \
+            '      rect.part-cell.advice x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.pipe d=M5 5L5 0', \
+            '      circle.pipe.joint cx=5 cy=5 r=1.7' \
+        ], \
+        [ \
+            'click => move {"part":2,"pipe":0}', \
+            'click => move {"part":2,"pipe":2}' \
+        ] \
+    ])
+endfunction
+unittestRunTest('testContraptionPipes')
+
+
+async function testContraptionLevers():
+    view = {'bolts': [1, 0], 'levers': [1, 0], 'links': [[0, 1], null]}
+    unittestDeepEqual(testDraw(testPart('levers', view, {'step': {'lever': 1}})), [ \
+        [ \
+            'svg.part-levers viewBox=0 0 28 64', \
+            '  g.bolt.open transform=translate(0 0)', \
+            '    rect.bolt-hole x=3 y=1 width=8 height=19 rx=2', \
+            '    rect.bolt-bar x=4 y=2 width=6 height=9 rx=1.5', \
+            '    text.lever-mark x=7 y=24.3 "1"', \
+            '  g.bolt transform=translate(14 0)', \
+            '    rect.bolt-hole x=3 y=1 width=8 height=19 rx=2', \
+            '    rect.bolt-bar x=4 y=10 width=6 height=9 rx=1.5', \
+            '    text.lever-mark x=7 y=24.3 "2"', \
+            '  g transform=translate(0 0) @click', \
+            '    rect.lever x=0.5 y=29 width=13 height=34 rx=2.5', \
+            '    rect.lever-slot x=6 y=33 width=2 height=21 rx=1', \
+            '    circle.lever-knob cx=7 cy=50 r=4', \
+            '    text.lever-mark x=7 y=60.3 "1 2"', \
+            '  g transform=translate(14 0) @click', \
+            '    rect.lever.advice x=0.5 y=29 width=13 height=34 rx=2.5', \
+            '    rect.lever-slot x=6 y=33 width=2 height=21 rx=1', \
+            '    circle.lever-knob cx=7 cy=37 r=4', \
+            '    text.lever-mark.new x=7 y=60.3 "?"' \
+        ], \
+        [ \
+            '1 2 => move {"lever":0,"part":2}', \
+            '? => move {"lever":1,"part":2}' \
+        ] \
+    ])
+endfunction
+unittestRunTest('testContraptionLevers')
+
+
+async function testContraptionMirrors():
+    view = { \
+        'rows': 1, 'columns': 5, 'row': 0, 'mirrors': [1, 0, null, null, null], 'crystals': [2, 3], 'walls': [4], 'lit': [2], \
+        'light': [[0, 0.5], [0.5, 0.5]] \
+    }
+    unittestDeepEqual(testDraw(testPart('mirrors', view, {'step': {'mirror': 1}})), [ \
+        [ \
+            'svg.part-mirrors viewBox=0 0 57 10', \
+            '  g transform=translate(6.5 0)', \
+            '    g transform=translate(0 0) @click', \
+            '      rect.part-cell x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.mirror d=M2 2L8 8', \
+            '    g transform=translate(10 0) @click', \
+            '      rect.part-cell.advice x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.mirror d=M2 8L8 2', \
+            '    g transform=translate(20 0)', \
+            '      rect.part-cell.bare x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.crystal.lit d=M5 1.2L8.4 5L5 8.8L1.6 5Z', \
+            '    g transform=translate(30 0)', \
+            '      rect.part-cell.bare x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '      path.crystal d=M5 1.2L8.4 5L5 8.8L1.6 5Z', \
+            '    g transform=translate(40 0)', \
+            '      rect.part-cell.wall x=0.3 y=0.3 width=9.4 height=9.4 rx=1.5', \
+            '    polyline.ray points=-3,5 0,5 5,5', \
+            '    path.lamp d=M-6 3.5h3l2.5 -2v7l-2.5 -2h-3z' \
+        ], \
+        [ \
+            'click => move {"mirror":0,"part":2}', \
+            'click => move {"mirror":1,"part":2}' \
+        ] \
+    ])
+endfunction
+unittestRunTest('testContraptionMirrors')
+
+
+async function testContraptionScale():
+    unittestDeepEqual(testDraw(testScale({'pull': 0})), [ \
+        [ \
+            'svg.part-scale viewBox=0 0 100 57', \
+            '  path.post d=M50 16L45 56H55Z', \
+            '  path.beam.level d=M3 16L97 16', \
+            '  circle.pivot cx=50 cy=16 r=2.5', \
+            '  g transform=translate(6 16)', \
+            '    rect.hook x=-4 y=1 width=8 height=17 rx=2', \
+            '    path.string d=M0 0V5a1.5 1.5 0 1 1 -1.5 1.5', \
+            '    text.hook-mark y=-2.6 "2"', \
+            '  g transform=translate(28 16) @click', \
+            '    path.string d=M0 0V9', \
+            '    path.weight-shape d=M-2 8H2L4 18H-4Z', \
+            '    text.weight-mark y=14.3 "4"', \
+            '    text.hook-mark y=-2.6 "1"', \
+            '  g transform=translate(72 16)', \
+            '    rect.hook x=-4 y=1 width=8 height=17 rx=2', \
+            '    path.string d=M0 0V5a1.5 1.5 0 1 1 -1.5 1.5', \
+            '    text.hook-mark y=-2.6 "1"', \
+            '  g transform=translate(94 16)', \
+            '    path.string d=M0 0V9', \
+            '    path.weight-fixed d=M-2 8H2L4 18H-4Z', \
+            '    text.weight-mark y=14.3 "6"', \
+            '    text.hook-mark y=-2.6 "2"' \
+        ], \
+        ['4 1 => local selected [2,1]'] \
+    ])
+
+    # A weight is picked - a hint says where it goes
+    part = testScale(null, {'step': {'weight': 0, 'hook': 2}})
+    unittestDeepEqual(arrayGet(testDraw(part, {'selected': [2, 0]}), 1), [ \
+        '2 => move {"hook":0,"part":2,"weight":0}', \
+        '4 1 => local selected [2,1]', \
+        '1 => move {"hook":2,"part":2,"weight":0}' \
+    ])
+    unittestDeepEqual(testClasses(part, ['hook', 'weight-shape'], {'selected': [2, 0]}), [ \
+        'rect.hook.fit', \
+        'text.hook-mark', \
+        'path.weight-shape', \
+        'text.hook-mark', \
+        'rect.hook.fit.advice', \
+        'text.hook-mark', \
+        'text.hook-mark' \
+    ])
+    unittestDeepEqual(testClasses(part, ['hook', 'weight-shape'], {'selected': [2, 1]}), [ \
+        'rect.hook.fit', \
+        'text.hook-mark', \
+        'path.weight-shape.picked', \
+        'text.hook-mark', \
+        'rect.hook.fit', \
+        'text.hook-mark', \
+        'text.hook-mark' \
+    ])
+endfunction
+unittestRunTest('testContraptionScale')
+
+
+async function testContraptionLock():
+    unittestDeepEqual(testDraw(testLock({'symbols': ['🍀'], 'dials': [3]}, {'step': {'dial': 0, 'turn': -1}})), [ \
+        [ \
+            'svg.part-lock viewBox=0 0 20 55', \
+            '  g transform=translate(0 0)', \
+            '    text.dial-symbol x=10 y=7 "🍀"', \
+            '    rect.dial x=2 y=26 width=16 height=16 rx=2.5', \
+            '    text.dial-digit x=10 y=34.6 "3"', \
+            '    g.dial-turn @click', \
+            '      rect.dial-button x=2 y=14 width=16 height=10 rx=2.5', \
+            '      path.dial-arrow d=M6.5 21L10 16.5L13.5 21Z', \
+            '    g.dial-turn @click', \
+            '      rect.dial-button.advice x=2 y=44 width=16 height=10 rx=2.5', \
+            '      path.dial-arrow d=M6.5 47L10 51.5L13.5 47Z' \
+        ], \
+        [ \
+            'click => move {"dial":0,"part":2,"turn":1}', \
+            'click => move {"dial":0,"part":2,"turn":-1}' \
+        ] \
+    ])
+endfunction
+unittestRunTest('testContraptionLock')

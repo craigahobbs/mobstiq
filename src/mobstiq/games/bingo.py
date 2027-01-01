@@ -103,6 +103,12 @@ class Bingo(Game):
         return 'Tap your numbers' if seat is not None else 'Listen for your numbers!'
 
 
+    def prompt(self, seat):
+        if seat is None:
+            return 'Is it on your card? Tap it on your phone. Five in a row wins!'
+        return 'Five in a row? Hit BINGO before anyone else does!'
+
+
     def view(self, seat):
         if seat is None:
             return {'balls': self.balls[:self.calls], 'marks': [len(marks) for marks in self.marks]}

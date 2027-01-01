@@ -177,7 +177,7 @@ function testHotPotatoRender_main():
         'div.circle', \
         '  div.potato-left', \
         '    div.huge "💣"', \
-        '    div.note "3 to go"', \
+        '    div.note "3 blasts to go"', \
         '  div.spot style=--x: 50%; --y: 12%', \
         '    div.player style=--p: #ff4d5e', \
         '      span.avatar style=--p: #ff4d5e "🦊"', \
@@ -196,7 +196,7 @@ function testHotPotatoRender_main():
 
     # The players that left aren't in the circle
     objectSet(arrayGet(objectGet(game, 'players'), 0), 'gone', true)
-    unittestDeepEqual(testText(hotPotatoRender(game)), ['💣', '3 to go', '🐸', 'Bob', '🥔', '🐱', 'Cat', '💥'])
+    unittestDeepEqual(testText(hotPotatoRender(game)), ['💣', '3 blasts to go', '🐸', 'Bob', '🥔', '🐱', 'Cat', '💥'])
 endfunction
 unittestRunTest('testHotPotatoRender_main')
 
