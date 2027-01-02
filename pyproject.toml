@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mobstiq"
 version = "0.9.0"
-description = "mobstiq"
+description = "A party game host: 31 games to play together on the TV, with your phones as the controllers"
 readme = "README.md"
 license = "MIT"
-keywords = ["mobstiq"]
+keywords = ["board-games", "games", "party-games"]
 authors = [
     {name = "Craig A. Hobbs", email = "craigahobbs@gmail.com"}
 ]
